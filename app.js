@@ -403,8 +403,8 @@ async function mudarStatus(id, st) {
 
 // ---------- painel: editor ----------
 function skuDoArquivo(nome) {
-  var m = String(nome).toUpperCase().match(/^([A-Z]+\d+)(?=[-_ .])/);
-  return m && produto(m[1]) ? m[1] : null;
+  var t = String(nome).toUpperCase().split(/[-_ .]/)[0];
+  return t && produto(t) ? t : null;
 }
 var VISTAS = /^(frente|costas|lateral|detalhe|traseira|interna|modelo|lifestyle|feed|stories|reels|foto|man|fem)$/i;
 function corBonita(c) { return c.replace(/\+/g, ' e ').replace(/([a-zà-ÿ])([A-Z])/g, '$1 $2').replace(/OffWhite/i, 'Off White').trim(); }
@@ -772,7 +772,7 @@ function renderProdForm(sku) {
     var row = { sku_base: $('#p_sku_base').value.trim().toUpperCase(), nome: $('#p_nome').value.trim(), categoria: $('#p_categoria').value, colecao: $('#p_colecao').value.trim() || null,
       cores: $('#p_cores').value.trim() || null, tamanhos: $('#p_tamanhos').value.trim() || null, grade: $('#p_grade').value.trim() || null, material: $('#p_material').value.trim() || null,
       selo: $('#p_selo').value || null, vender: $('#p_vender').checked, ativo: $('#p_ativo').checked, ordem: Number($('#p_ordem').value || 100) };
-    if (!/^[A-Z]+[0-9]+$/.test(row.sku_base) || !row.nome) { toast('Informe o SKU base (ex.: CIXW16) e o nome.'); return; }
+    if (!/^[A-Z][A-Z0-9]*$/.test(row.sku_base) || !row.nome) { toast('Informe o SKU base (ex.: CIXW16) e o nome.'); return; }
     this.disabled = true;
     try {
       var file = $('#p_foto').files[0];
