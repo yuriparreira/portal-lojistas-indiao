@@ -113,3 +113,4 @@ table.t th{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:
 .tile .tx .tag{color:var(--brown3);font-size:10.5px}
 .tile .tx .tag.t{color:#fff}
 @media (max-width:420px){.who #whoBox{display:none}.brand small{font-size:11px}}
+.instas{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;align-items:start}

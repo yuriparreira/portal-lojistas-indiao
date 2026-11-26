@@ -10,7 +10,7 @@ var BUCKET = 'portal';
 var WA_REP = '5519936197085';
 var MAX_BYTES = 50 * 1024 * 1024;
 
-var S = { me: null, produtos: [], compras: [], conteudos: [], materiais: [], urls: {}, sel: {}, f: { tema: 'tudo', prod: null, cat: 'Todas', adm: 'todos', busca: '' }, draft: null };
+var S = { me: null, produtos: [], produtosTodos: [], compras: [], comprasTodas: [], insta: [], preview: null, conteudos: [], materiais: [], urls: {}, sel: {}, f: { tema: 'tudo', prod: null, cat: 'Todas', adm: 'todos', busca: '' }, draft: null };
 var FMT = { feed_4x5: 'Feed 4:5', quadrado_1x1: 'Quadrado', stories_9x16: 'Stories', reels_9x16: 'Reels', outro: 'Outro' };
 var TEMA = { campanha: 'Campanha', produto: 'Produto', data: 'Data comemorativa', shows: 'Indião nos shows', outro: 'Outro' };
 var STATUS = { rascunho: ['Rascunho', ''], aguardando_aprovo: ['Aguardando aprovo do Yuri', 'w'], liberado: ['Liberado', 'ok'], expirado: ['Expirado', 'l'], ignorado: ['Ignorado', ''] };
@@ -43,20 +43,25 @@ async function boot() {
 
 async function carregar() {
   var r = await Promise.all([
-    sb.from('portal_produtos').select('*').eq('ativo', true).order('ordem').order('sku_base'),
+    sb.from('portal_produtos').select('*').order('ordem').order('sku_base'),
     sb.from('portal_conteudos').select('*, portal_arquivos(*), portal_conteudo_skus(sku_base)').order('criado_em', { ascending: false }),
     sb.from('portal_compras').select('*').order('data', { ascending: false }),
-    sb.from('portal_materiais').select('*').order('ordem').order('criado_em', { ascending: false })
+    sb.from('portal_materiais').select('*').order('ordem').order('criado_em', { ascending: false }),
+    sb.from('portal_instagram').select('*').order('ordem').order('criado_em', { ascending: false })
   ]);
-  S.produtos = chk(r[0]) || [];
+  S.produtosTodos = chk(r[0]) || [];
+  S.produtos = S.produtosTodos.filter(function (p) { return p.ativo; });
   S.conteudos = (chk(r[1]) || []).map(function (c) {
     c.arquivos = (c.portal_arquivos || []).sort(function (a, b) { return a.ordem - b.ordem || (a.criado_em < b.criado_em ? -1 : 1); });
     c.skus = (c.portal_conteudo_skus || []).map(function (x) { return x.sku_base; });
     return c;
   });
-  S.compras = isLojista() ? (chk(r[2]) || []) : [];
+  S.comprasTodas = chk(r[2]) || [];
+  S.compras = isLojista() ? S.comprasTodas : [];
   S.materiais = chk(r[3]) || [];
-  await assinar(S.conteudos.flatMap(function (c) { return c.arquivos.map(function (a) { return a.path; }); }));
+  S.insta = (chk(r[4]) || []).filter(function (x) { return x.ativo || isStaff(); });
+  await assinar(S.conteudos.flatMap(function (c) { return c.arquivos.map(function (a) { return a.path; }); })
+    .concat(S.produtosTodos.map(function (p) { return p.foto; }).filter(function (f) { return f && f.indexOf('img/') !== 0; })));
 }
 
 async function assinar(paths) {
@@ -72,7 +77,10 @@ function visivel(c) {
   return c.status === 'liberado' && (!c.publicar_em || c.publicar_em <= h) && (!c.expira_em || c.expira_em >= h);
 }
 function conteudosLojista() { return S.conteudos.filter(visivel); }
-function minhasSkus() { var s = {}; S.compras.forEach(function (c) { s[c.sku_base] = true; }); return s; }
+function comprasAtuais() { return isLojista() ? S.compras : (S.preview ? S.comprasTodas.filter(function (c) { return c.conta_id === S.preview.id; }) : []); }
+function contaAtual() { return (S.me && S.me.conta) || S.preview || null; }
+function fotoUrl(p) { if (!p || !p.foto) return ''; return p.foto.indexOf('img/') === 0 ? p.foto : (S.urls[p.foto] || ''); }
+function minhasSkus() { var s = {}; comprasAtuais().forEach(function (c) { s[c.sku_base] = true; }); return s; }
 
 function logEv(tipo, extra) {
   if (!isLojista()) return;
@@ -126,11 +134,11 @@ async function baixarKit(lista) {
   } catch (e) { erro(e); }
 }
 function legendaPronta(c) {
-  var conta = (S.me && S.me.conta) || {};
+  var conta = contaAtual() || {};
   return (c.legenda || '').replace(/\[nome da loja\]/gi, conta.nome || '[nome da loja]').replace(/\[cidade\]/gi, conta.cidade || '[cidade]');
 }
 function waRep(sku, tipo) {
-  var p = produto(sku), loja = (S.me.conta && S.me.conta.nome) || '';
+  var p = produto(sku), loja = (contaAtual() || {}).nome || '';
   var txt = 'Olá! Sou da ' + loja + '. ' + (tipo === 'repor' ? 'Quero repor ' : 'Tenho interesse em ') + (p ? p.nome + ' ' + (p.cores ? '(' + p.cores + ') ' : '') : '') + '— REF ' + sku + '. Vi na Área do Lojista.';
   return 'https://wa.me/' + WA_REP + '?text=' + encodeURIComponent(txt);
 }
@@ -141,7 +149,7 @@ function navTabs() {
   var r = rota(), cur = r[0] === 'admin' ? 'admin/' + (r[1] || '') : (r[0] || '');
   var t = [];
   if (papel() !== 'vendas' || true) t.push(['', 'Início'], ['produtos', 'Produtos'], ['materiais', 'Materiais']);
-  if (isStaff()) t.push(['admin/', 'Conteúdos'], ['admin/materiais', 'Mat. (admin)']);
+  if (isStaff()) t.push(['admin/', 'Conteúdos'], ['admin/produtos', 'Produtos (admin)'], ['admin/instagram', 'Instagram'], ['admin/materiais', 'Mat. (admin)']);
   if (isGestor() || papel() === 'vendas') t.push(['admin/lojistas', 'Lojistas']);
   if (isStaff() || papel() === 'vendas') t.push(['admin/relatorio', 'Relatório']);
   function on(k) { return (k === cur || (k === '' && (cur === 'conteudo')) || (k === 'produtos' && cur === 'produto')) ? ' on' : ''; }
@@ -159,9 +167,9 @@ function render() {
   var r = rota();
   window.scrollTo(0, 0);
   try {
-    if (r[0] === 'conteudo') return renderConteudo(r[1]);
-    if (r[0] === 'produtos') return renderProdutos();
-    if (r[0] === 'produto') return renderProduto(decodeURIComponent(r[1] || ''));
+    if (r[0] === 'conteudo') { renderConteudo(r[1]); return bannerPreview(); }
+    if (r[0] === 'produtos') { renderProdutos(); return bannerPreview(); }
+    if (r[0] === 'produto') { renderProduto(decodeURIComponent(r[1] || '')); return bannerPreview(); }
     if (r[0] === 'materiais') return renderMateriais();
     if (r[0] === 'admin') {
       if (r[1] === 'lojistas' && (isGestor() || papel() === 'vendas')) return renderLojistas();
@@ -172,9 +180,10 @@ function render() {
       if (r[1] === 'lote') return renderLote();
       if (r[1] === 'materiais') return renderMatAdmin();
       if (r[1] === 'instagram') return renderInstagram();
+      if (r[1] === 'produtos') return renderProdAdmin(r[2] ? decodeURIComponent(r[2]) : null);
       return renderAdmin();
     }
-    renderInicio();
+    renderInicio(); bannerPreview();
   } catch (e) { erro(e); }
 }
 
@@ -216,7 +225,7 @@ function tileConteudo(c) {
 }
 function tileProduto(p, mine, nCont) {
   var selo = mine ? '<span class="tag t">Na sua loja</span>' : (p.selo === 'novidade' ? '<span class="tag">Novidade</span>' : p.selo === 'mais_pedido' ? '<span class="tag">Mais pedido</span>' : '');
-  return '<a class="tile' + (mine ? ' mine' : '') + '" href="#/produto/' + encodeURIComponent(p.sku_base) + '"><div class="ph" style="background-image:url(\'' + esc(p.foto) + '\')"></div>' +
+  return '<a class="tile' + (mine ? ' mine' : '') + '" href="#/produto/' + encodeURIComponent(p.sku_base) + '"><div class="ph" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')"></div>' +
     '<div class="tx"><b>' + esc(p.nome) + '</b><span>' + esc(p.cores || '') + '</span><div style="margin-top:4px">' + selo + ' <span class="tag">' + nCont + ' conteúdo' + (nCont === 1 ? '' : 's') + '</span></div></div></a>';
 }
 function contPorSku() { var m = {}; conteudosLojista().forEach(function (c) { c.skus.forEach(function (s) { m[s] = (m[s] || 0) + 1; }); }); return m; }
@@ -224,9 +233,9 @@ function contPorSku() { var m = {}; conteudosLojista().forEach(function (c) { c.
 function renderInicio() {
   var lista = conteudosLojista(), kit = lista.filter(function (c) { return c.kit_semana; });
   var mine = minhasSkus(), cps = contPorSku();
-  var nome = (S.me.conta && S.me.conta.nome) || S.me.nome || '';
+  var nome = (contaAtual() || {}).nome || S.me.nome || '';
   var h = '<h1>Olá' + (nome ? ', ' + esc(nome) : '') + '</h1>';
-  if (!isLojista()) h += '<p class="warnbox">Você está vendo a Área do Lojista como ' + esc(papel()) + ': aparece só o que está liberado e dentro da data. "Na sua loja" fica vazio porque a sua conta não é de lojista.</p>';
+  if (!isLojista() && !S.preview) h += '<p class="warnbox">Você está vendo a Área do Lojista como ' + esc(papel()) + ': aparece só o que está liberado e dentro da data. Para conferir o que uma loja vê (com "Das peças que você tem"), use <a href="#/admin/lojistas">Lojistas → Ver como esta loja</a>.</p>';
   if (kit.length) {
     var k = capa(kit[0]);
     var nArq = kit.reduce(function (s, c) { return s + c.arquivos.length; }, 0);
@@ -238,6 +247,12 @@ function renderInicio() {
   h += '<h2>Das peças que você tem <small>' + (minhas.length ? minhas.length + ' produtos' : '') + '</small></h2>';
   h += minhas.length ? '<div class="grid">' + minhas.map(function (p) { return tileProduto(p, true, cps[p.sku_base] || 0); }).join('') + '</div>'
     : '<div class="empty">Assim que os seus pedidos aparecerem aqui, você vê primeiro o conteúdo das peças que já tem na loja. Enquanto isso, veja todos os <a href="#/produtos">produtos</a>.</div>';
+  if (S.insta.some(function (x) { return x.ativo; })) {
+    h += '<h2>No Instagram da Indião</h2><div class="instas">' + S.insta.filter(function (x) { return x.ativo; }).slice(0, 6).map(function (x) {
+      return '<blockquote class="instagram-media" data-instgrm-permalink="' + esc(x.url) + '" data-instgrm-version="14" style="background:#fff;border:0;margin:0;max-width:540px;min-width:280px;width:100%"><a href="' + esc(x.url) + '" target="_blank" rel="noopener">Ver no Instagram</a></blockquote>';
+    }).join('') + '</div>';
+    setTimeout(carregarEmbedIG, 0);
+  }
   var temas = [['tudo', 'Tudo'], ['campanha', 'Campanhas'], ['produto', 'Produtos'], ['data', 'Datas'], ['shows', 'Indião nos shows'], ['f:reels_9x16', 'Reels'], ['f:stories_9x16', 'Stories'], ['f:feed_4x5', 'Feed']];
   var f = S.f.tema;
   var fl = lista.filter(function (c) {
@@ -276,7 +291,7 @@ function renderConteudo(id) {
     var mine = minhasSkus();
     h += '<h2>Peças no conteúdo</h2>' + c.skus.map(function (s) {
       var p = produto(s), m = mine[s];
-      return '<div class="file"><div class="thumb" style="background-image:url(\'' + esc(p ? p.foto : '') + '\')"></div><div class="nm"><a href="#/produto/' + encodeURIComponent(s) + '"><b>' + esc(p ? p.nome : s) + '</b></a><br><span class="sub" style="font-size:12px">REF ' + esc(s) + (m ? ' · na sua loja' : '') + '</span></div>' +
+      return '<div class="file"><div class="thumb" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')"></div><div class="nm"><a href="#/produto/' + encodeURIComponent(s) + '"><b>' + esc(p ? p.nome : s) + '</b></a><br><span class="sub" style="font-size:12px">REF ' + esc(s) + (m ? ' · na sua loja' : '') + '</span></div>' +
         '<a class="btn sm ' + (m ? 't' : 'p') + '" target="_blank" rel="noopener" data-cta="' + (m ? 'repor' : 'quero') + '" data-sku="' + esc(s) + '" href="' + waRep(s, m ? 'repor' : 'quero') + '">' + (m ? 'Repor' : 'Quero') + '</a></div>';
     }).join('');
   }
@@ -298,13 +313,15 @@ function renderProdutos() {
   if (!S.f.prod) S.f.prod = temMinhas ? 'minha' : 'todos';
   var cats = ['Todas'].concat(S.produtos.map(function (p) { return p.categoria; }).filter(function (v, i, s) { return s.indexOf(v) === i; }));
   var nM = S.produtos.filter(function (p) { return mine[p.sku_base]; }).length;
+  var nNao = S.produtos.filter(function (p) { return !mine[p.sku_base] && p.vender; }).length;
   var lst = S.produtos.filter(function (p) {
     if (S.f.prod === 'minha' && !mine[p.sku_base]) return false;
     if (S.f.prod === 'nao' && mine[p.sku_base]) return false;
+    if (S.f.prod !== 'minha' && !p.vender && !mine[p.sku_base]) return false;
     return S.f.cat === 'Todas' || p.categoria === S.f.cat;
   });
   var h = '<h1>Produtos</h1><p class="sub">Conteúdo por produto. Em destaque, o que você já tem na loja.</p>' +
-    '<div class="chips">' + [['minha', 'Na minha loja (' + nM + ')'], ['nao', 'Ainda não tenho (' + (S.produtos.length - nM) + ')'], ['todos', 'Todos']].map(function (t) { return '<button class="chip' + (S.f.prod === t[0] ? ' on' : '') + '" data-p="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="chips">' + [['minha', 'Na minha loja (' + nM + ')'], ['nao', 'Ainda não tenho (' + nNao + ')'], ['todos', 'Todos']].map(function (t) { return '<button class="chip' + (S.f.prod === t[0] ? ' on' : '') + '" data-p="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
     '<div class="chips">' + cats.map(function (c) { return '<button class="chip' + (S.f.cat === c ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>';
   h += lst.length ? '<div class="grid">' + lst.map(function (p) { return tileProduto(p, !!mine[p.sku_base], cps[p.sku_base] || 0); }).join('') + '</div>'
     : '<div class="empty">' + (S.f.prod === 'minha' ? 'Ainda não encontramos pedidos da sua loja aqui. Veja "Todos".' : 'Nada neste filtro.') + '</div>';
@@ -314,9 +331,9 @@ function renderProdutos() {
 }
 function renderProduto(sku) {
   var p = produto(sku); if (!p) { view.innerHTML = '<div class="empty">Produto não encontrado.</div>'; return; }
-  var comp = S.compras.filter(function (c) { return c.sku_base === sku; }), m = comp.length > 0;
+  var comp = comprasAtuais().filter(function (c) { return c.sku_base === sku; }), m = comp.length > 0;
   var conts = conteudosLojista().filter(function (c) { return c.skus.indexOf(sku) >= 0; });
-  var h = '<a href="#/produtos" class="sub">← Produtos</a><div class="two" style="margin-top:8px"><div><div class="preview" style="background:#fff"><img src="' + esc(p.foto) + '" alt=""></div></div><div>' +
+  var h = '<a href="#/produtos" class="sub">← Produtos</a><div class="two" style="margin-top:8px"><div><div class="preview" style="background:#fff">' + (fotoUrl(p) ? '<img src="' + esc(fotoUrl(p)) + '" alt="">' : '<div style="padding:60px;color:#999">Sem foto</div>') + '</div></div><div>' +
     '<h1>' + esc(p.nome) + '</h1><div class="row"><span class="tag t" style="background:none;color:var(--terra);padding:0;font-size:13px">REF ' + esc(sku) + '</span>' + (p.selo === 'novidade' ? '<span class="tag">Novidade</span>' : '') + '</div>' +
     '<div style="margin:10px 0">' + [['Cores', p.cores], ['Tamanhos', p.tamanhos], ['Grade', p.grade], ['Material', p.material], ['Coleção', p.colecao]].filter(function (x) { return x[1]; }).map(function (x) { return '<p class="kv"><b>' + x[0] + ':</b> ' + esc(x[1]) + '</p>'; }).join('') + '</div>';
   if (m) {
@@ -619,11 +636,21 @@ async function renderLojistas() {
     return '<tr><td>' + esc(nomeConta(a.conta_id)) + '<br><span class="sub" style="font-size:12px">' + esc(a.nome_contato || '') + '</span></td><td>' + esc(a.email) + '</td><td>' + (a.ultimo_acesso ? fmtData(a.ultimo_acesso) : 'nunca') + '</td><td><span class="tag ' + (a.ativo ? 'ok' : '') + '">' + (a.ativo ? 'Ativo' : 'Bloqueado') + '</span></td>' +
       '<td class="row" style="flex-wrap:nowrap"><button class="btn sm" data-cv="' + esc(a.email) + '" data-nm="' + esc(a.nome_contato || '') + '">Copiar convite</button><button class="btn sm ghost" data-tg="' + esc(a.email) + '" data-at="' + (a.ativo ? '1' : '0') + '">' + (a.ativo ? 'Bloquear' : 'Reativar') + '</button></td></tr>';
   }).join('') + '</table></div>' : '<div class="empty">Nenhum lojista liberado ainda.</div>');
+  h += '<h2>Conferir o que cada cliente vê</h2><p class="sub">Compras carregadas das notas fiscais de venda do Tiny. Clique em "Ver como esta loja" para abrir o portal exatamente como o lojista vê.</p>' +
+    '<div style="overflow-x:auto"><table class="t"><tr><th>Cliente</th><th>Compras no portal</th><th>Última NF</th><th>Acesso</th><th></th></tr>' + cli.map(function (c) {
+      var cp = S.comprasTodas.filter(function (x) { return x.conta_id === c.id; });
+      var skus = cp.map(function (x) { return x.sku_base; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+      var ult = cp.reduce(function (m, x) { return !m || x.data > m.data ? x : m; }, null);
+      var a = ac.find(function (x) { return x.conta_id === c.id && x.ativo; });
+      return '<tr><td>' + esc(c.nome) + '<br><span class="sub" style="font-size:12px">' + esc(c.cidade || '') + '/' + esc(c.uf || '') + ' · ' + esc(c.status || '') + '</span></td><td>' + (cp.length ? skus.length + ' modelos · ' + cp.reduce(function (s, x) { return s + Number(x.qtd || 0); }, 0) + ' peças' : '<span class="tag w">Nenhuma compra encontrada</span>') + '</td><td>' + (ult ? fmtData(ult.data) + ' · NF ' + esc(ult.nf) : '—') + '</td><td>' + (a ? esc(a.email) : '<span class="sub">sem acesso</span>') + '</td>' +
+        '<td><button class="btn sm" data-pv="' + c.id + '" data-nm="' + esc(c.nome) + '" data-cd="' + esc(c.cidade || '') + '">Ver como esta loja</button></td></tr>';
+    }).join('') + '</table></div>';
   if (isGestor()) {
     h += '<h2>Equipe do Marketing</h2><p class="sub">Quem alimenta o portal. O Yuri (gestor no CRM) já é admin.</p><div class="card"><div class="row"><div style="flex:2;min-width:200px"><label class="f">E-mail</label><input class="inp" id="q_e" type="email"></div><div style="flex:1;min-width:160px"><label class="f">Nome</label><input class="inp" id="q_n"></div></div><button class="btn" id="q_go" style="margin-top:10px">Adicionar ao Marketing</button></div>' +
       (eq.length ? eq.map(function (q) { return '<div class="file"><div class="nm"><b>' + esc(q.nome) + '</b> · ' + esc(q.email) + ' · ' + esc(q.papel) + '</div><button class="btn sm ghost" data-qt="' + esc(q.email) + '" data-at="' + (q.ativo ? '1' : '0') + '">' + (q.ativo ? 'Desativar' : 'Reativar') + '</button></div>'; }).join('') : '');
   }
   view.innerHTML = h;
+  view.querySelectorAll('[data-pv]').forEach(function (b) { b.onclick = function () { S.preview = { id: b.dataset.pv, nome: b.dataset.nm, cidade: b.dataset.cd }; S.f.prod = null; location.hash = '#/'; }; });
   $('#a_c').onchange = function () { var o = this.selectedOptions[0]; if (o && o.dataset.em && !$('#a_e').value) $('#a_e').value = o.dataset.em; };
   $('#a_go').onclick = async function () {
     var c = $('#a_c').value, e = $('#a_e').value.trim().toLowerCase();
@@ -660,8 +687,82 @@ async function renderRelatorio() {
 }
 
 function renderInstagram() {
-  view.innerHTML = '<a href="#/admin/" class="sub">← Conteúdos</a><h1>Importar do Instagram</h1><div class="card"><p><b>Em breve.</b> O portal vai ler os posts do @indiaostore pela API oficial do Instagram, copiar os arquivos e deixar cada post como "a revisar" para vocês marcarem os SKUs e enviarem para o aprovo.</p>' +
-    '<p class="sub">Depende de ligar o app da Meta ao perfil da marca (com o aprovo do Yuri). Enquanto isso, suba o arquivo original em "+ Novo conteúdo" e cole o link do post no campo do Instagram.</p></div>';
+  var h = '<a href="#/admin/" class="sub">← Conteúdos</a><h1>Instagram</h1><p class="sub">Cole o link de posts e reels do @indiaostore. Eles aparecem incorporados no início da Área do Lojista ("No Instagram da Indião"). O embed só mostra o post: para o lojista baixar, suba o arquivo original em "+ Novo conteúdo" e cole o mesmo link no campo do Instagram.</p>' +
+    '<div class="card"><label class="f">Links (um por linha)</label><textarea class="inp" id="ig_urls" placeholder="https://www.instagram.com/p/…&#10;https://www.instagram.com/reel/…"></textarea><button class="btn t" id="ig_go" style="margin-top:10px">Adicionar</button></div>' +
+    '<h2>Publicados <small>' + S.insta.length + '</small></h2>' + (S.insta.length ? S.insta.map(function (x) {
+      return '<div class="file"><div class="nm"><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.url) + '</a></div><span class="tag ' + (x.ativo ? 'ok' : '') + '">' + (x.ativo ? 'No ar' : 'Oculto') + '</span><button class="btn sm" data-ia="' + x.id + '">' + (x.ativo ? 'Ocultar' : 'Mostrar') + '</button><button class="btn sm ghost" data-id="' + x.id + '">Excluir</button></div>';
+    }).join('') : '<div class="empty">Nenhum post ainda.</div>');
+  view.innerHTML = h;
+  $('#ig_go').onclick = async function () {
+    var urls = $('#ig_urls').value.split(/\s+/).map(function (u) { return u.trim().split('?')[0]; }).filter(function (u) { return /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[A-Za-z0-9_-]+\/?$/.test(u); });
+    if (!urls.length) { toast('Cole links de posts do Instagram (instagram.com/p/… ou /reel/…).'); return; }
+    try { chk(await sb.from('portal_instagram').upsert(urls.map(function (u, i) { return { url: u.replace(/\/?$/, '/'), ordem: i, criado_por: S.me.email }; }), { onConflict: 'url' })); toast(urls.length + ' post(s) adicionados'); await carregar(); renderInstagram(); } catch (e) { erro(e); }
+  };
+  view.querySelectorAll('[data-ia]').forEach(function (b) { b.onclick = async function () { var x = S.insta.find(function (i) { return i.id === b.dataset.ia; }); try { chk(await sb.from('portal_instagram').update({ ativo: !x.ativo }).eq('id', x.id)); await carregar(); renderInstagram(); } catch (e) { erro(e); } }; });
+  view.querySelectorAll('[data-id]').forEach(function (b) { b.onclick = async function () { if (!confirm('Excluir este post da lista?')) return; try { chk(await sb.from('portal_instagram').delete().eq('id', b.dataset.id)); await carregar(); renderInstagram(); } catch (e) { erro(e); } }; });
+}
+
+function carregarEmbedIG() {
+  if (window.instgrm && window.instgrm.Embeds) { window.instgrm.Embeds.process(); return; }
+  if (document.getElementById('igjs')) return;
+  var sc = document.createElement('script'); sc.id = 'igjs'; sc.async = true; sc.src = 'https://www.instagram.com/embed.js';
+  sc.onload = function () { if (window.instgrm) window.instgrm.Embeds.process(); };
+  document.body.appendChild(sc);
+}
+
+function bannerPreview() {
+  if (isLojista() || !S.preview) return;
+  var d = document.createElement('div'); d.className = 'warnbox';
+  d.innerHTML = 'Vendo como: <b>' + esc(S.preview.nome) + '</b>. É exatamente o que a loja vê (sem registrar cliques). <button class="btn sm" id="sairPrev">Sair da visualização</button>';
+  view.insertBefore(d, view.firstChild);
+  $('#sairPrev').onclick = function () { S.preview = null; location.hash = '#/admin/lojistas'; };
+}
+
+// ---------- painel: produtos ----------
+function renderProdAdmin(sku) {
+  var cadastrados = {}; S.produtosTodos.forEach(function (p) { cadastrados[p.sku_base] = true; });
+  var semCad = {}; S.comprasTodas.forEach(function (c) { if (!cadastrados[c.sku_base]) semCad[c.sku_base] = (semCad[c.sku_base] || 0) + Number(c.qtd || 0); });
+  if (sku !== null) return renderProdForm(sku);
+  var cats = {}; S.produtosTodos.forEach(function (p) { cats[p.categoria] = 1; });
+  var h = '<h1>Produtos (admin)</h1><p class="sub">A vitrine do portal. "Vende" = aparece para quem ainda não tem; sem "vende", o produto só aparece para quem já comprou. Hoje o cadastro é feito aqui; a sincronização automática com o Tiny entra com a API.</p>' +
+    '<div class="row" style="margin-bottom:10px"><a class="btn t" href="#/admin/produtos/novo">+ Novo produto</a></div>';
+  if (Object.keys(semCad).length) h += '<div class="warnbox"><b>Comprados pelos lojistas e sem cadastro no portal:</b> ' + Object.keys(semCad).map(function (k) { return '<a href="#/admin/produtos/novo:' + encodeURIComponent(k) + '">' + esc(k) + '</a>'; }).join(', ') + '. Clique para cadastrar.</div>';
+  h += '<div style="overflow-x:auto"><table class="t"><tr><th></th><th>SKU</th><th>Produto</th><th>Categoria</th><th>Vende</th><th>Ativo</th><th></th></tr>' + S.produtosTodos.map(function (p) {
+    return '<tr><td><div class="thumb" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')"></div></td><td><b>' + esc(p.sku_base) + '</b></td><td>' + esc(p.nome) + '<br><span class="sub" style="font-size:12px">' + esc(p.cores || '') + ' · ' + esc(p.colecao || '') + '</span></td><td>' + esc(p.categoria) + '</td><td>' + (p.vender ? '<span class="tag ok">Sim</span>' : '<span class="tag">Não</span>') + '</td><td>' + (p.ativo ? '<span class="tag ok">Sim</span>' : '<span class="tag l">Não</span>') + '</td><td><a class="btn sm" href="#/admin/produtos/' + encodeURIComponent(p.sku_base) + '">Editar</a></td></tr>';
+  }).join('') + '</table></div>';
+  view.innerHTML = h;
+}
+function renderProdForm(sku) {
+  var novo = sku.indexOf('novo') === 0, pre = novo ? (sku.split(':')[1] || '') : sku;
+  var p = novo ? { sku_base: pre, nome: '', categoria: 'Camisetas', colecao: '', cores: '', tamanhos: '', grade: '', material: '', selo: null, vender: true, ativo: true, ordem: 100, foto: null } : Object.assign({}, produto(sku) || S.produtosTodos.find(function (x) { return x.sku_base === sku; }));
+  var cats = ['Camisetas', 'Regatas', 'Croppeds', 'Bonés', 'Fivelas', 'Acessórios'];
+  var f = function (k, lab, ph) { return '<label class="f">' + lab + '</label><input class="inp" id="p_' + k + '" value="' + esc(p[k] || '') + '" placeholder="' + esc(ph || '') + '">'; };
+  var h = '<a href="#/admin/produtos" class="sub">← Produtos</a><h1>' + (novo ? 'Novo produto' : esc(p.nome)) + '</h1><div class="two"><div class="card">' +
+    '<label class="f">SKU base (modelo, sem cor e tamanho)</label><input class="inp" id="p_sku_base" value="' + esc(p.sku_base) + '"' + (novo ? '' : ' disabled') + ' placeholder="Ex.: CIXW16">' +
+    f('nome', 'Nome', 'Ex.: Camiseta Pena Line') +
+    '<label class="f">Categoria</label><select class="inp" id="p_categoria">' + cats.map(function (c) { return '<option' + (c === p.categoria ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>' +
+    f('colecao', 'Coleção') + f('cores', 'Cores', 'Branco · Preto') + f('tamanhos', 'Tamanhos', 'P · M · G · GG') + f('grade', 'Grade', '1P · 3M · 2G · 1GG') + f('material', 'Material') +
+    '<label class="f">Selo</label><select class="inp" id="p_selo"><option value="">—</option><option value="novidade"' + (p.selo === 'novidade' ? ' selected' : '') + '>Novidade</option><option value="mais_pedido"' + (p.selo === 'mais_pedido' ? ' selected' : '') + '>Mais pedido</option></select>' +
+    '<label class="check"><input type="checkbox" id="p_vender"' + (p.vender ? ' checked' : '') + '><span><b>Vende</b>: aparece para quem ainda não tem (tem estoque)</span></label>' +
+    '<label class="check"><input type="checkbox" id="p_ativo"' + (p.ativo ? ' checked' : '') + '><span><b>Ativo</b> no portal</span></label>' +
+    '<label class="f">Ordem na vitrine</label><input class="inp" id="p_ordem" type="number" value="' + esc(p.ordem) + '">' +
+    '</div><div><div class="preview" style="background:#fff">' + (fotoUrl(p) ? '<img src="' + esc(fotoUrl(p)) + '" alt="">' : '<div style="padding:60px;color:#999">Sem foto</div>') + '</div>' +
+    '<label class="f">Trocar foto de capa (quadrada de preferência)</label><input type="file" id="p_foto" accept="image/jpeg,image/png,image/webp">' +
+    '<div class="row" style="margin-top:14px"><button class="btn t" id="p_save">Salvar</button></div><p class="sub" id="p_prog"></p></div></div>';
+  view.innerHTML = h;
+  $('#p_save').onclick = async function () {
+    var row = { sku_base: $('#p_sku_base').value.trim().toUpperCase(), nome: $('#p_nome').value.trim(), categoria: $('#p_categoria').value, colecao: $('#p_colecao').value.trim() || null,
+      cores: $('#p_cores').value.trim() || null, tamanhos: $('#p_tamanhos').value.trim() || null, grade: $('#p_grade').value.trim() || null, material: $('#p_material').value.trim() || null,
+      selo: $('#p_selo').value || null, vender: $('#p_vender').checked, ativo: $('#p_ativo').checked, ordem: Number($('#p_ordem').value || 100) };
+    if (!/^[A-Z]+[0-9]+$/.test(row.sku_base) || !row.nome) { toast('Informe o SKU base (ex.: CIXW16) e o nome.'); return; }
+    this.disabled = true;
+    try {
+      var file = $('#p_foto').files[0];
+      if (file) { var path = 'produtos/' + row.sku_base + '-' + Date.now() + '.' + (file.name.split('.').pop() || 'jpg').toLowerCase(); chk(await sb.storage.from(BUCKET).upload(path, file, { contentType: file.type })); row.foto = path; }
+      chk(await sb.from('portal_produtos').upsert(row, { onConflict: 'sku_base' }));
+      toast('Produto salvo'); await carregar(); location.hash = '#/admin/produtos';
+    } catch (e) { erro(e); this.disabled = false; }
+  };
 }
 
 // ---------- início ----------
