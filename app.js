@@ -1,4 +1,4 @@
-// Portal Lojistas Indião Store v1.0 · 26/11/2026
+// Portal Lojistas Indião Store v1.3.1 · 26/11/2026 (v1.3.1: aceite de cookies antes do pixel)
 // Área do Lojista (conteúdo para as redes, por SKU, "na minha loja") + painel do Marketing.
 // Estático (GitHub Pages) sobre o Supabase "CRM IS". Tabelas portal_*; regras no banco (RLS e triggers).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
@@ -11,11 +11,30 @@ var WA_REP = '5519936197085';
 var MAX_BYTES = 50 * 1024 * 1024;
 var PIXEL_ID = '1691999068866486';
 var PX = false;
+// v1.3.1: pixel só depois do "Aceitar" (opt-in). A escolha fica no aparelho do lojista.
+var CK_CHAVE = 'indiao_portal_cookies';
+function ckLer() { try { return localStorage.getItem(CK_CHAVE); } catch (e) { return null; } }
+function ckGravar(v) { try { localStorage.setItem(CK_CHAVE, v); } catch (e) { } }
 function pixelIniciar() {
-  if (PX || !isLojista()) return;
+  if (PX || !isLojista() || ckLer() !== 'aceito') return;
   PX = true;
   !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+  window.fbq('consent', 'grant');
   window.fbq('init', PIXEL_ID);
+}
+function cookiesIniciar() {
+  if (!isLojista()) return;
+  $('#rodape').classList.remove('hidden');
+  $('#ckPref').onclick = cookiesBanner;
+  if (ckLer() === 'aceito') pixelIniciar(); else if (!ckLer()) cookiesBanner();
+}
+function cookiesBanner() {
+  var b = $('#ckBox');
+  if (!b) { b = document.createElement('div'); b.id = 'ckBox'; b.className = 'ckbox'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'Cookies'); document.body.appendChild(b); }
+  b.innerHTML = '<p><b>Cookies de medição</b><br>Com a sua autorização, usamos o pixel da Meta para saber quais conteúdos e produtos são mais úteis para as lojas. Não enviamos seu nome, e-mail nem telefone. Você pode mudar a escolha em "Preferências de cookies", no fim da página.</p>' +
+    '<div class="ckbtns"><button class="btn ghost" id="ckNao">Recusar</button><button class="btn p" id="ckSim">Aceitar</button></div>';
+  $('#ckSim').onclick = function () { ckGravar('aceito'); b.remove(); var novo = !PX; pixelIniciar(); if (novo) px('PageView'); toast('Obrigado! Preferência salva.'); };
+  $('#ckNao').onclick = function () { ckGravar('recusado'); b.remove(); if (PX && window.fbq) window.fbq('consent', 'revoke'); PX = false; toast('Preferência salva. Nada de medição.'); };
 }
 function px(ev, params, custom) {
   if (!PX || !window.fbq) return;
@@ -50,7 +69,7 @@ async function boot() {
   $('#sair').classList.remove('hidden');
   $('#whoBox').textContent = (me.conta && me.conta.nome) || me.nome || me.email;
   await carregar();
-  pixelIniciar();
+  cookiesIniciar();
   window.addEventListener('hashchange', render);
   render();
 }
@@ -206,14 +225,14 @@ function render() {
 
 // ---------- login ----------
 function renderLogin(msg) {
-  $('#bnav').classList.add('hidden'); $('#tabs').innerHTML = ''; $('#sair').classList.add('hidden'); $('#whoBox').textContent = '';
+  $('#bnav').classList.add('hidden'); $('#tabs').innerHTML = ''; $('#sair').classList.add('hidden'); $('#whoBox').textContent = ''; $('#rodape').classList.add('hidden');
   view.innerHTML = '<div class="login"><h1>Área do Lojista</h1><p class="sub">Conteúdo pronto para a sua loja postar a Indião.</p>' +
     '<div class="card"><label class="f">E-mail cadastrado</label><input class="inp" id="em" type="email" autocomplete="email" placeholder="seu@email.com">' +
     '<button class="btn p block" id="go" style="margin-top:12px">Receber link de acesso</button>' +
     '<div id="codeBox" class="hidden"><p class="sub" style="margin:12px 0 4px">Enviamos um link para o seu e-mail. Abra o link neste aparelho. Se o e-mail trouxer um código, digite abaixo:</p>' +
     '<input class="inp" id="cod" inputmode="numeric" maxlength="10" placeholder="Código"><button class="btn block" id="ok" style="margin-top:8px">Entrar com o código</button></div>' +
     (msg ? '<p class="warnbox">' + esc(msg) + '</p>' : '') +
-    '<p class="sub" style="margin-top:14px;font-size:13px">Sem senha. Área para lojistas parceiros e convidados da Indião. Usamos cookies de medição para melhorar a área. Ainda não é? <a href="https://indiaostore.com.br/pages/b2b">Quero revender</a></p></div></div>';
+    '<p class="sub" style="margin-top:14px;font-size:13px">Sem senha. Área para lojistas parceiros e convidados da Indião. Depois de entrar, pedimos sua autorização antes de usar cookies de medição. Ainda não é? <a href="https://indiaostore.com.br/pages/b2b">Quero revender</a></p></div></div>';
   $('#go').onclick = async function () {
     var em = $('#em').value.trim().toLowerCase(); if (!em) return;
     this.disabled = true;

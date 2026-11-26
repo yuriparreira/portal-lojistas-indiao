@@ -114,3 +114,11 @@ table.t th{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:
 .tile .tx .tag.t{color:#fff}
 @media (max-width:420px){.who #whoBox{display:none}.brand small{font-size:11px}}
 .instas{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;align-items:start}
+/* v1.3.1 · aceite de cookies (pixel só depois do Aceitar) */
+.rodape{max-width:1180px;margin:-80px auto 0;padding:0 16px 96px;text-align:center}
+.lnk{background:none;border:0;color:var(--brown3);font-size:12.5px;text-decoration:underline;cursor:pointer;padding:6px}
+.ckbox{position:fixed;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:40;max-width:560px;margin:0 auto;background:var(--card);border:1px solid var(--line);border-top:3px solid var(--terra);border-radius:14px;box-shadow:0 8px 28px rgba(38,25,21,.22);padding:14px}
+.ckbox p{margin:0 0 10px;font-size:13.5px;line-height:1.45}
+.ckbtns{display:flex;gap:8px;justify-content:flex-end}
+.ckbtns .btn{flex:1}
+@media (min-width:900px){.ckbox{bottom:20px}.ckbtns .btn{flex:0 0 auto;min-width:120px}}
