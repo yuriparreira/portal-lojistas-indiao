@@ -319,3 +319,7 @@ revoke execute on function public.portal_boot(), public.portal_relatorio(int), p
 -- Compras: 237 linhas carregadas em portal_compras a partir dos relatórios "Notas Fiscais por Operação" do Tiny (2025 e jan-out/2026), origem 'tiny-relatorio-nf'.
 
 -- v1.2 (migration portal_lojistas_v1_2_arquivo_cor): portal_arquivos.cor, lida do nome do arquivo (SKU-Cor-NN-vista).
+
+-- v1.3 (migration portal_lojistas_v1_3_prospects): portal_contas_busca(q) para liberar prospects e leads (gestor e vendas);
+-- portal_boot devolve conta.cliente (tem pós-venda). App: pixel Meta 1691999068866486 só para lojista logado
+-- (PageView, ViewContent, LojistaQuero, LojistaRepor, LojistaDownload; sem dados pessoais).

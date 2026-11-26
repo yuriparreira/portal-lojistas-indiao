@@ -9,6 +9,19 @@ var sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true
 var BUCKET = 'portal';
 var WA_REP = '5519936197085';
 var MAX_BYTES = 50 * 1024 * 1024;
+var PIXEL_ID = '1691999068866486';
+var PX = false;
+function pixelIniciar() {
+  if (PX || !isLojista()) return;
+  PX = true;
+  !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+  window.fbq('init', PIXEL_ID);
+}
+function px(ev, params, custom) {
+  if (!PX || !window.fbq) return;
+  var p = Object.assign({ origem: 'portal_lojistas', loja_id: (S.me.conta && S.me.conta.id) || '' }, params || {});
+  window.fbq(custom ? 'trackCustom' : 'track', ev, p);
+}
 
 var S = { me: null, produtos: [], produtosTodos: [], compras: [], comprasTodas: [], insta: [], preview: null, conteudos: [], materiais: [], urls: {}, sel: {}, f: { tema: 'tudo', prod: null, cat: 'Todas', adm: 'todos', busca: '' }, draft: null };
 var FMT = { feed_4x5: 'Feed 4:5', quadrado_1x1: 'Quadrado', stories_9x16: 'Stories', reels_9x16: 'Reels', outro: 'Outro' };
@@ -37,6 +50,7 @@ async function boot() {
   $('#sair').classList.remove('hidden');
   $('#whoBox').textContent = (me.conta && me.conta.nome) || me.nome || me.email;
   await carregar();
+  pixelIniciar();
   window.addEventListener('hashchange', render);
   render();
 }
@@ -86,6 +100,8 @@ function logEv(tipo, extra) {
   if (!isLojista()) return;
   var row = Object.assign({ email: (S.me.email || '').toLowerCase(), conta_id: S.me.conta ? S.me.conta.id : null, tipo: tipo }, extra || {});
   sb.from('portal_eventos').insert(row).then(function (r) { if (r.error) console.warn(r.error); });
+  var mapa = { repor: 'LojistaRepor', quero: 'LojistaQuero', download: 'LojistaDownload', kit: 'LojistaDownload' };
+  if (mapa[tipo]) px(mapa[tipo], { sku: row.sku_base || '', conteudo_id: row.conteudo_id || '' }, true);
 }
 
 // ---------- utilidades de mídia ----------
@@ -165,6 +181,7 @@ function render() {
   if (!S.me || !S.me.papel) return;
   navTabs();
   var r = rota();
+  px('PageView');
   window.scrollTo(0, 0);
   try {
     if (r[0] === 'conteudo') { renderConteudo(r[1]); return bannerPreview(); }
@@ -196,7 +213,7 @@ function renderLogin(msg) {
     '<div id="codeBox" class="hidden"><p class="sub" style="margin:12px 0 4px">Enviamos um link para o seu e-mail. Abra o link neste aparelho. Se o e-mail trouxer um código, digite abaixo:</p>' +
     '<input class="inp" id="cod" inputmode="numeric" maxlength="10" placeholder="Código"><button class="btn block" id="ok" style="margin-top:8px">Entrar com o código</button></div>' +
     (msg ? '<p class="warnbox">' + esc(msg) + '</p>' : '') +
-    '<p class="sub" style="margin-top:14px;font-size:13px">Sem senha. Só entra quem é lojista parceiro Indião. Ainda não é? <a href="https://indiaostore.com.br/pages/b2b">Quero revender</a></p></div></div>';
+    '<p class="sub" style="margin-top:14px;font-size:13px">Sem senha. Área para lojistas parceiros e convidados da Indião. Usamos cookies de medição para melhorar a área. Ainda não é? <a href="https://indiaostore.com.br/pages/b2b">Quero revender</a></p></div></div>';
   $('#go').onclick = async function () {
     var em = $('#em').value.trim().toLowerCase(); if (!em) return;
     this.disabled = true;
@@ -246,7 +263,9 @@ function renderInicio() {
   var minhas = S.produtos.filter(function (p) { return mine[p.sku_base]; });
   h += '<h2>Das peças que você tem <small>' + (minhas.length ? minhas.length + ' produtos' : '') + '</small></h2>';
   h += minhas.length ? '<div class="grid">' + minhas.map(function (p) { return tileProduto(p, true, cps[p.sku_base] || 0); }).join('') + '</div>'
-    : '<div class="empty">Assim que os seus pedidos aparecerem aqui, você vê primeiro o conteúdo das peças que já tem na loja. Enquanto isso, veja todos os <a href="#/produtos">produtos</a>.</div>';
+    : (S.me.conta && S.me.conta.cliente === false
+      ? '<div class="empty">Você ainda não fez o seu primeiro pedido com a Indião. Veja os <a href="#/produtos">produtos</a>, baixe o que quiser para conhecer a marca e toque em <b>"Quero na minha loja"</b> para falar com o representante.</div>'
+      : '<div class="empty">Assim que os seus pedidos aparecerem aqui, você vê primeiro o conteúdo das peças que já tem na loja. Enquanto isso, veja todos os <a href="#/produtos">produtos</a>.</div>');
   if (S.insta.some(function (x) { return x.ativo; })) {
     h += '<h2>No Instagram da Indião</h2><div class="instas">' + S.insta.filter(function (x) { return x.ativo; }).slice(0, 6).map(function (x) {
       return '<blockquote class="instagram-media" data-instgrm-permalink="' + esc(x.url) + '" data-instgrm-version="14" style="background:#fff;border:0;margin:0;max-width:540px;min-width:280px;width:100%"><a href="' + esc(x.url) + '" target="_blank" rel="noopener">Ver no Instagram</a></blockquote>';
@@ -276,6 +295,8 @@ function renderConteudo(id) {
     var jm = c.arquivos.findIndex(function (x) { return x.cor && coresMinhas.indexOf(x.cor.toLowerCase()) >= 0; });
     S.sel[id] = jm >= 0 ? jm : 0;
   }
+  if (!S.pxv) S.pxv = {};
+  if (!S.pxv[id]) { S.pxv[id] = 1; px('ViewContent', { content_ids: c.skus, content_type: 'product', content_category: 'conteudo_' + c.tema }); }
   var i = S.sel[id] || 0, a = c.arquivos[i];
   var h = '<a href="javascript:history.back()" class="sub">← Voltar</a><h1>' + esc(c.titulo) + '</h1><div class="row" style="margin-bottom:10px"><span class="tag">' + esc(TEMA[c.tema] || c.tema) + '</span>' +
     (c.kit_semana ? '<span class="tag t">Kit da semana</span>' : '') + (isStaff() ? '<span class="tag ' + STATUS[c.status][1] + '">' + STATUS[c.status][0] + '</span>' : '') + '</div>';
@@ -337,6 +358,7 @@ function renderProdutos() {
 function renderProduto(sku) {
   var p = produto(sku); if (!p) { view.innerHTML = '<div class="empty">Produto não encontrado.</div>'; return; }
   var comp = comprasAtuais().filter(function (c) { return c.sku_base === sku; }), m = comp.length > 0;
+  px('ViewContent', { content_ids: [sku], content_type: 'product', content_category: p.categoria });
   var conts = conteudosLojista().filter(function (c) { return c.skus.indexOf(sku) >= 0; });
   var h = '<a href="#/produtos" class="sub">← Produtos</a><div class="two" style="margin-top:8px"><div><div class="preview" style="background:#fff">' + (fotoUrl(p) ? '<img src="' + esc(fotoUrl(p)) + '" alt="">' : '<div style="padding:60px;color:#999">Sem foto</div>') + '</div></div><div>' +
     '<h1>' + esc(p.nome) + '</h1><div class="row"><span class="tag t" style="background:none;color:var(--terra);padding:0;font-size:13px">REF ' + esc(sku) + '</span>' + (p.selo === 'novidade' ? '<span class="tag">Novidade</span>' : '') + '</div>' +
@@ -644,15 +666,20 @@ async function renderLojistas() {
     var cli = chk(await sb.rpc('portal_clientes')) || [];
     var ac = chk(await sb.from('portal_acessos').select('*').order('criado_em', { ascending: false })) || [];
     var eq = isGestor() ? (chk(await sb.from('portal_equipe').select('*').order('nome')) || []) : [];
+    var faltam = ac.map(function (a) { return a.conta_id; }).filter(function (id) { return !cli.some(function (c) { return c.id === id; }); });
+    var outras = faltam.length ? (chk(await sb.from('contas').select('id,nome,cidade,uf').in('id', faltam)) || []) : [];
   } catch (e) { erro(e); return; }
-  var nomeConta = function (id) { var c = cli.find(function (x) { return x.id === id; }); return c ? c.nome : id; };
-  var h = '<h1>Lojistas</h1><p class="sub">Só clientes (com pedido no pós-venda do CRM) recebem acesso. O lojista entra com o e-mail liberado aqui.</p>' +
-    '<div class="card"><label class="f">Cliente</label><select class="inp" id="a_c"><option value="">Escolha…</option>' + cli.map(function (c) { return '<option value="' + c.id + '" data-em="' + esc(c.email || '') + '">' + esc(c.nome) + ' · ' + esc(c.cidade || '') + '/' + esc(c.uf || '') + ' · ' + esc(c.status || '') + '</option>'; }).join('') + '</select>' +
+  var ehCliente = function (id) { return cli.some(function (c) { return c.id === id; }); };
+  var nomeConta = function (id) { var c = cli.find(function (x) { return x.id === id; }) || outras.find(function (x) { return x.id === id; }); return c ? c.nome : id; };
+  S.acSel = null;
+  var h = '<h1>Lojistas</h1><p class="sub">Clientes (pós-venda do CRM) e também prospects e leads, que entram como convidados: veem vitrine, conteúdos e catálogos, e o "Quero na minha loja" vira interesse no CRM. O lojista entra com o e-mail liberado aqui.</p>' +
+    '<div class="card"><label class="f">Cliente (pós-venda)</label><select class="inp" id="a_c"><option value="">Escolha…</option>' + cli.map(function (c) { return '<option value="' + c.id + '" data-em="' + esc(c.email || '') + '">' + esc(c.nome) + ' · ' + esc(c.cidade || '') + '/' + esc(c.uf || '') + ' · ' + esc(c.status || '') + '</option>'; }).join('') + '</select>' +
+    '<label class="f">… ou busque um prospect ou lead do CRM</label><div class="ac"><input class="inp" id="a_q" placeholder="Nome da loja, cidade ou CNPJ" autocomplete="off"><div class="list hidden" id="a_list"></div></div><div id="a_sel" class="sub" style="margin-top:4px"></div>' +
     '<div class="row"><div style="flex:2;min-width:200px"><label class="f">E-mail de acesso</label><input class="inp" id="a_e" type="email" placeholder="email do lojista"></div><div style="flex:1;min-width:160px"><label class="f">Nome do contato</label><input class="inp" id="a_n"></div></div>' +
     '<button class="btn t" id="a_go" style="margin-top:10px">Liberar acesso</button></div>';
   h += '<h2>Acessos <small>' + ac.length + '</small></h2>' + (ac.length ? '<div style="overflow-x:auto"><table class="t"><tr><th>Loja</th><th>E-mail</th><th>Último acesso</th><th>Status</th><th></th></tr>' + ac.map(function (a) {
-    return '<tr><td>' + esc(nomeConta(a.conta_id)) + '<br><span class="sub" style="font-size:12px">' + esc(a.nome_contato || '') + '</span></td><td>' + esc(a.email) + '</td><td>' + (a.ultimo_acesso ? fmtData(a.ultimo_acesso) : 'nunca') + '</td><td><span class="tag ' + (a.ativo ? 'ok' : '') + '">' + (a.ativo ? 'Ativo' : 'Bloqueado') + '</span></td>' +
-      '<td class="row" style="flex-wrap:nowrap"><button class="btn sm" data-cv="' + esc(a.email) + '" data-nm="' + esc(a.nome_contato || '') + '">Copiar convite</button><button class="btn sm ghost" data-tg="' + esc(a.email) + '" data-at="' + (a.ativo ? '1' : '0') + '">' + (a.ativo ? 'Bloquear' : 'Reativar') + '</button></td></tr>';
+    return '<tr><td>' + esc(nomeConta(a.conta_id)) + ' <span class="tag ' + (ehCliente(a.conta_id) ? 'ok' : 'w') + '">' + (ehCliente(a.conta_id) ? 'cliente' : 'convidado') + '</span><br><span class="sub" style="font-size:12px">' + esc(a.nome_contato || '') + '</span></td><td>' + esc(a.email) + '</td><td>' + (a.ultimo_acesso ? fmtData(a.ultimo_acesso) : 'nunca') + '</td><td><span class="tag ' + (a.ativo ? 'ok' : '') + '">' + (a.ativo ? 'Ativo' : 'Bloqueado') + '</span></td>' +
+      '<td class="row" style="flex-wrap:nowrap"><button class="btn sm" data-cv="' + esc(a.email) + '" data-nm="' + esc(a.nome_contato || '') + '" data-cl="' + (ehCliente(a.conta_id) ? '1' : '0') + '">Copiar convite</button><button class="btn sm ghost" data-tg="' + esc(a.email) + '" data-at="' + (a.ativo ? '1' : '0') + '">' + (a.ativo ? 'Bloquear' : 'Reativar') + '</button></td></tr>';
   }).join('') + '</table></div>' : '<div class="empty">Nenhum lojista liberado ainda.</div>');
   h += '<h2>Conferir o que cada cliente vê</h2><p class="sub">Compras carregadas das notas fiscais de venda do Tiny. Clique em "Ver como esta loja" para abrir o portal exatamente como o lojista vê.</p>' +
     '<div style="overflow-x:auto"><table class="t"><tr><th>Cliente</th><th>Compras no portal</th><th>Última NF</th><th>Acesso</th><th></th></tr>' + cli.map(function (c) {
@@ -669,15 +696,29 @@ async function renderLojistas() {
   }
   view.innerHTML = h;
   view.querySelectorAll('[data-pv]').forEach(function (b) { b.onclick = function () { S.preview = { id: b.dataset.pv, nome: b.dataset.nm, cidade: b.dataset.cd }; S.f.prod = null; location.hash = '#/'; }; });
-  $('#a_c').onchange = function () { var o = this.selectedOptions[0]; if (o && o.dataset.em && !$('#a_e').value) $('#a_e').value = o.dataset.em; };
+  $('#a_c').onchange = function () { S.acSel = null; $('#a_sel').textContent = ''; var o = this.selectedOptions[0]; if (o && o.dataset.em && !$('#a_e').value) $('#a_e').value = o.dataset.em; };
+  var aq = $('#a_q'), al = $('#a_list');
+  aq.oninput = function () {
+    clearTimeout(aq._t); var q = aq.value.trim(); if (q.length < 2) { al.classList.add('hidden'); return; }
+    aq._t = setTimeout(async function () {
+      try {
+        var r = chk(await sb.rpc('portal_contas_busca', { q: q })) || [];
+        al.innerHTML = r.length ? r.map(function (c, i) { return '<div data-ix="' + i + '"><b>' + esc(c.nome) + '</b> · ' + esc(c.cidade || '') + '/' + esc(c.uf || '') + ' <span class="tag">' + esc(c.tipo) + '</span></div>'; }).join('') : '<div>Nenhuma conta encontrada</div>';
+        al.classList.remove('hidden');
+        al.querySelectorAll('[data-ix]').forEach(function (d) { d.onclick = function () { var c = r[+d.dataset.ix]; S.acSel = c; $('#a_c').value = ''; $('#a_sel').innerHTML = 'Selecionado: <b>' + esc(c.nome) + '</b> (' + esc(c.tipo) + ')'; if (c.email && !$('#a_e').value) $('#a_e').value = c.email; al.classList.add('hidden'); }; });
+      } catch (e) { erro(e); }
+    }, 300);
+  };
   $('#a_go').onclick = async function () {
-    var c = $('#a_c').value, e = $('#a_e').value.trim().toLowerCase();
-    if (!c || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('Escolha o cliente e um e-mail válido.'); return; }
+    var c = (S.acSel && S.acSel.id) || $('#a_c').value, e = $('#a_e').value.trim().toLowerCase();
+    if (!c || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('Escolha o cliente (ou um prospect) e um e-mail válido.'); return; }
     try { chk(await sb.from('portal_acessos').insert({ email: e, conta_id: c, nome_contato: $('#a_n').value.trim() || null, criado_por: S.me.email })); toast('Acesso liberado. Copie o convite e envie ao lojista.'); renderLojistas(); } catch (er) { erro(er); }
   };
   view.querySelectorAll('[data-cv]').forEach(function (b) {
     b.onclick = function () {
-      var t = 'Olá' + (b.dataset.nm ? ', ' + b.dataset.nm : '') + '! Liberamos para a sua loja a Área do Lojista Indião, com fotos, vídeos e legendas prontas para postar das peças que você tem: https://lojistas.indiaostore.com.br\nEntre com o e-mail ' + b.dataset.cv + ' (chega um link de acesso, sem senha).';
+      var t = b.dataset.cl === '1'
+        ? 'Olá' + (b.dataset.nm ? ', ' + b.dataset.nm : '') + '! Liberamos para a sua loja a Área do Lojista Indião, com fotos, vídeos e legendas prontas para postar das peças que você tem: https://lojistas.indiaostore.com.br\nEntre com o e-mail ' + b.dataset.cv + ' (chega um link de acesso, sem senha).'
+        : 'Olá' + (b.dataset.nm ? ', ' + b.dataset.nm : '') + '! Liberamos para você a Área do Lojista Indião: veja a coleção, os catálogos e o conteúdo que nossos parceiros usam nas redes: https://lojistas.indiaostore.com.br\nEntre com o e-mail ' + b.dataset.cv + ' (chega um link de acesso, sem senha). Gostou de algum produto? Toque em "Quero na minha loja".';
       navigator.clipboard.writeText(t).then(function () { toast('Convite copiado. Envie pelo WhatsApp.'); });
     };
   });
