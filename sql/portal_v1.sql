@@ -317,3 +317,5 @@ revoke execute on function public.portal_boot(), public.portal_relatorio(int), p
 -- v1.1 (migration portal_lojistas_v1_1_vender_instagram): coluna portal_produtos.vender; tabela portal_instagram (links de posts para embed);
 -- produtos da Coleção 1, bonés antigos e fivelas FIXP001-003 cadastrados (vender=false quando sem estoque).
 -- Compras: 237 linhas carregadas em portal_compras a partir dos relatórios "Notas Fiscais por Operação" do Tiny (2025 e jan-out/2026), origem 'tiny-relatorio-nf'.
+
+-- v1.2 (migration portal_lojistas_v1_2_arquivo_cor): portal_arquivos.cor, lida do nome do arquivo (SKU-Cor-NN-vista).

@@ -104,7 +104,7 @@ function phHtml(c, cls) {
 }
 function nomeArquivo(a, c) {
   var ext = (a.path.split('.').pop() || 'jpg').toLowerCase();
-  var base = (c.skus[0] || 'indiao') + '-' + (FMT[a.formato] || 'arquivo').replace(/[^A-Za-z0-9]+/g, '') + '-' + a.id.slice(0, 4);
+  var base = (c.skus[0] || 'indiao') + (a.cor ? '-' + nomeSeguro(a.cor) : '') + '-' + (FMT[a.formato] || 'arquivo').replace(/[^A-Za-z0-9]+/g, '') + '-' + a.id.slice(0, 4);
   return 'Indiao-' + base + '.' + ext;
 }
 async function baixarArquivo(a, c) {
@@ -271,6 +271,11 @@ function renderInicio() {
 function renderConteudo(id) {
   var c = S.conteudos.find(function (x) { return x.id === id; });
   if (!c || (!isStaff() && !visivel(c))) { view.innerHTML = '<div class="empty">Conteúdo não encontrado ou fora do ar.</div>'; return; }
+  if (S.sel[id] === undefined) {
+    var coresMinhas = comprasAtuais().filter(function (x) { return c.skus.indexOf(x.sku_base) >= 0 && x.cor; }).map(function (x) { return corBonita(x.cor).toLowerCase(); });
+    var jm = c.arquivos.findIndex(function (x) { return x.cor && coresMinhas.indexOf(x.cor.toLowerCase()) >= 0; });
+    S.sel[id] = jm >= 0 ? jm : 0;
+  }
   var i = S.sel[id] || 0, a = c.arquivos[i];
   var h = '<a href="javascript:history.back()" class="sub">← Voltar</a><h1>' + esc(c.titulo) + '</h1><div class="row" style="margin-bottom:10px"><span class="tag">' + esc(TEMA[c.tema] || c.tema) + '</span>' +
     (c.kit_semana ? '<span class="tag t">Kit da semana</span>' : '') + (isStaff() ? '<span class="tag ' + STATUS[c.status][1] + '">' + STATUS[c.status][0] + '</span>' : '') + '</div>';
@@ -278,7 +283,7 @@ function renderConteudo(id) {
   if (a) {
     var u = S.urls[a.path];
     h += '<div class="preview">' + (a.tipo === 'video' ? '<video src="' + esc(u) + '" controls playsinline></video>' : '<img src="' + esc(u) + '" alt="">') + '</div>';
-    h += '<div class="chips">' + c.arquivos.map(function (x, j) { return '<button class="chip' + (j === i ? ' on' : '') + '" data-i="' + j + '">' + FMT[x.formato] + (x.tipo === 'video' ? ' ▶' : '') + '</button>'; }).join('') + '</div>';
+    h += '<div class="chips">' + c.arquivos.map(function (x, j) { return '<button class="chip' + (j === i ? ' on' : '') + '" data-i="' + j + '">' + (x.cor ? esc(x.cor) + ' · ' : '') + FMT[x.formato] + (x.tipo === 'video' ? ' ▶' : '') + '</button>'; }).join('') + '</div>';
     h += '<button class="btn t block" id="dl">⬇ Baixar no celular</button>';
     if (c.arquivos.length > 1) h += '<button class="btn block" id="dlAll" style="margin-top:8px">Baixar todos os formatos (.zip)</button>';
   } else h += '<div class="empty">Sem arquivos.</div>';
@@ -401,6 +406,15 @@ function skuDoArquivo(nome) {
   var m = String(nome).toUpperCase().match(/^([A-Z]+\d+)(?=[-_ .])/);
   return m && produto(m[1]) ? m[1] : null;
 }
+var VISTAS = /^(frente|costas|lateral|detalhe|traseira|interna|modelo|lifestyle|feed|stories|reels|foto|man|fem)$/i;
+function corBonita(c) { return c.replace(/\+/g, ' e ').replace(/([a-zà-ÿ])([A-Z])/g, '$1 $2').replace(/OffWhite/i, 'Off White').trim(); }
+function corDoArquivo(nome) {
+  var p = String(nome).replace(/\.[^.]+$/, '').split(/[-_]/);
+  if (p.length < 3 || !/^[A-Za-z]+\d+$/.test(p[0])) return null;
+  var c = p[1];
+  if (/^\d+$/.test(c) || VISTAS.test(c)) return null;
+  return corBonita(c);
+}
 function formatoPor(w, h, tipo) {
   if (!w || !h) return 'outro';
   var r = w / h;
@@ -427,7 +441,7 @@ async function prepararArquivos(files, d) {
     if (!/^(image\/(jpeg|png|webp)|video\/(mp4|quicktime)|application\/pdf)$/.test(f.type)) { toast('Formato não aceito: ' + f.name, 4000); continue; }
     if (f.size > MAX_BYTES) { toast(f.name + ' tem mais de 50 MB. Comprima antes de subir.', 6000); continue; }
     var tipo = f.type.indexOf('video') === 0 ? 'video' : 'imagem', m = await medir(f);
-    d.novos.push({ file: f, tipo: tipo, w: m.w, h: m.h, url: m.url, formato: formatoPor(m.w, m.h, tipo) });
+    d.novos.push({ file: f, tipo: tipo, w: m.w, h: m.h, url: m.url, formato: formatoPor(m.w, m.h, tipo), cor: corDoArquivo(f.name) });
     var s = skuDoArquivo(f.name); if (s && d.skus.indexOf(s) < 0) d.skus.push(s);
   }
 }
@@ -458,8 +472,8 @@ function renderEditor(id) {
     '<label class="f">Link do post no Instagram (opcional)</label><input class="inp" id="e_ig" value="' + esc(d.ig_permalink) + '" placeholder="https://www.instagram.com/p/…">' +
     '</div><div>' +
     '<div class="drop" id="drop">Arraste fotos e vídeos aqui ou <label style="text-decoration:underline;cursor:pointer">escolha os arquivos<input type="file" id="e_files" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" class="hidden"></label><br><span style="font-size:12.5px">Os formatos do mesmo material ficam juntos neste conteúdo (feed 4:5, quadrado, stories, reels). O SKU é lido do nome do arquivo. Até 50 MB por arquivo.</span></div>' +
-    '<div class="files">' + d.existentes.map(function (a, j) { return fileRow(S.urls[a.path], a.tipo, a.nome_original || a.path.split('/').pop(), a.formato, 'x' + j, a.largura, a.altura); }).join('') +
-    d.novos.map(function (a, j) { return fileRow(a.url, a.tipo, a.file.name + ' (novo)', a.formato, 'n' + j, a.w, a.h); }).join('') + '</div>';
+    '<div class="files">' + d.existentes.map(function (a, j) { return fileRow(S.urls[a.path], a.tipo, a.nome_original || a.path.split('/').pop(), a.formato, 'x' + j, a.largura, a.altura, a.cor); }).join('') +
+    d.novos.map(function (a, j) { return fileRow(a.url, a.tipo, a.file.name + ' (novo)', a.formato, 'n' + j, a.w, a.h, a.cor); }).join('') + '</div>';
   if (d.tem_musica && temVideo) h += '<p class="warnbox">Este conteúdo tem vídeo marcado com música: ele não pode ser liberado. Suba a versão sem áudio e desmarque "tem música".</p>';
   if (dup.length) h += '<p class="warnbox">Já existe um conteúdo com este título: ' + dup.map(function (x) { return '<a href="#/admin/editar/' + x.id + '">' + esc(x.titulo) + '</a>'; }).join(', ') + '.</p>';
   if (dupArq.length) h += '<p class="warnbox">Aviso de duplicado: arquivo com o mesmo nome já está em ' + dupArq.map(function (x) { return '<a href="#/admin/editar/' + x.id + '">' + esc(x.titulo) + '</a>'; }).join(', ') + '.</p>';
@@ -483,6 +497,9 @@ function renderEditor(id) {
   view.querySelectorAll('[data-fmt]').forEach(function (s) {
     s.onchange = function () { var k = s.dataset.fmt, j = +k.slice(1); (k[0] === 'x' ? d.existentes : d.novos)[j].formato = s.value; };
   });
+  view.querySelectorAll('[data-cor]').forEach(function (s) {
+    s.onchange = function () { var k = s.dataset.cor, j = +k.slice(1); (k[0] === 'x' ? d.existentes : d.novos)[j].cor = s.value.trim() || null; };
+  });
   view.querySelectorAll('[data-rm]').forEach(function (b) {
     b.onclick = function () { sync(); var k = b.dataset.rm, j = +k.slice(1); if (k[0] === 'x') { d.remover.push(d.existentes[j]); d.existentes.splice(j, 1); } else d.novos.splice(j, 1); renderEditor(id); };
   });
@@ -497,10 +514,11 @@ function renderEditor(id) {
   if ($('#s_exp')) $('#s_exp').onclick = function () { mudarStatus(c.id, 'expirado'); };
   if ($('#s_del')) $('#s_del').onclick = function () { excluir(c); };
 }
-function fileRow(url, tipo, nome, fmt, key, w, h) {
+function fileRow(url, tipo, nome, fmt, key, w, h, cor) {
   return '<div class="file">' + (tipo === 'video' ? '<video class="thumb" src="' + esc(url) + '#t=0.5" muted preload="metadata"></video>' : '<div class="thumb" style="background-image:url(\'' + esc(url) + '\')"></div>') +
     '<div class="nm">' + esc(nome) + '<br><span class="sub" style="font-size:11.5px">' + (w && h ? w + '×' + h : '') + ' · ' + tipo + '</span></div>' +
     '<select class="inp" style="width:auto;padding:6px" data-fmt="' + key + '">' + Object.keys(FMT).map(function (k) { return '<option value="' + k + '"' + (k === fmt ? ' selected' : '') + '>' + FMT[k] + '</option>'; }).join('') + '</select>' +
+    '<input class="inp" style="width:110px;padding:6px" data-cor="' + key + '" value="' + esc(cor || '') + '" placeholder="Cor">' +
     '<button class="btn sm ghost" data-rm="' + key + '">×</button></div>';
 }
 function nomeSeguro(n) { return n.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '-').slice(-80); }
@@ -510,7 +528,7 @@ async function subirArquivos(cid, novos, prog) {
     var path = 'conteudos/' + cid + '/' + Date.now() + '-' + nomeSeguro(a.file.name);
     if (prog) prog('Enviando ' + a.file.name + '…');
     chk(await sb.storage.from(BUCKET).upload(path, a.file, { contentType: a.file.type, upsert: false }));
-    chk(await sb.from('portal_arquivos').insert({ conteudo_id: cid, formato: a.formato, tipo: a.tipo, path: path, nome_original: a.file.name, largura: a.w || null, altura: a.h || null, bytes: a.file.size, ordem: ordem++ }));
+    chk(await sb.from('portal_arquivos').insert({ conteudo_id: cid, formato: a.formato, tipo: a.tipo, path: path, nome_original: a.file.name, largura: a.w || null, altura: a.h || null, bytes: a.file.size, ordem: ordem++, cor: a.cor || null }));
   }
 }
 async function salvar(c, status) {
@@ -529,7 +547,7 @@ async function salvar(c, status) {
     var id = c ? c.id : null;
     if (c) chk(await sb.from('portal_conteudos').update(Object.assign(row, { status: stInicial })).eq('id', id));
     else { var r = chk(await sb.from('portal_conteudos').insert(Object.assign(row, { status: stInicial, criado_por: S.me.email })).select('id').single()); id = r.id; }
-    for (var a of d.existentes) chk(await sb.from('portal_arquivos').update({ formato: a.formato }).eq('id', a.id));
+    for (var a of d.existentes) chk(await sb.from('portal_arquivos').update({ formato: a.formato, cor: a.cor || null }).eq('id', a.id));
     for (var x of d.remover) { await sb.storage.from(BUCKET).remove([x.path]); chk(await sb.from('portal_arquivos').delete().eq('id', x.id)); }
     await subirArquivos(id, d.novos, prog);
     chk(await sb.from('portal_conteudo_skus').delete().eq('conteudo_id', id));
@@ -557,7 +575,7 @@ function renderLote() {
   if (ks.length) {
     h += '<table class="t" style="margin-top:12px"><tr><th>SKU</th><th>Produto</th><th>Arquivos</th><th>Formatos</th></tr>' + ks.map(function (k) {
       var g = L.grupos[k], p = produto(k);
-      return '<tr><td><b>' + esc(k) + '</b></td><td>' + esc(p.nome) + ' · ' + esc(p.cores || '') + '</td><td>' + g.length + '</td><td>' + g.map(function (a) { return FMT[a.formato]; }).filter(function (v, i, s) { return s.indexOf(v) === i; }).join(', ') + '</td></tr>';
+      return '<tr><td><b>' + esc(k) + '</b></td><td>' + esc(p.nome) + ' · ' + esc(p.cores || '') + '</td><td>' + g.length + (g.some(function (a) { return a.cor; }) ? '<br><span class="sub" style="font-size:12px">' + g.map(function (a) { return a.cor; }).filter(function (v, i, s) { return v && s.indexOf(v) === i; }).join(', ') + '</span>' : '') + '</td><td>' + g.map(function (a) { return FMT[a.formato]; }).filter(function (v, i, s) { return s.indexOf(v) === i; }).join(', ') + '</td></tr>';
     }).join('') + '</table>';
     if (L.sem.length) h += '<p class="warnbox">' + L.sem.length + ' arquivo(s) sem SKU reconhecido ficaram de fora: ' + L.sem.slice(0, 8).map(esc).join(', ') + (L.sem.length > 8 ? '…' : '') + '</p>';
     h += '<button class="btn t" id="l_go" style="margin-top:12px">Criar ' + ks.length + ' conteúdo(s) como rascunho</button><p class="sub" id="l_prog"></p>';
@@ -569,7 +587,7 @@ function renderLote() {
       var s = skuDoArquivo(f.name); if (!s) { L.sem.push(f.name); continue; }
       if (f.size > MAX_BYTES) { L.sem.push(f.name + ' (> 50 MB)'); continue; }
       var tipo = f.type.indexOf('video') === 0 ? 'video' : 'imagem', m = await medir(f);
-      (L.grupos[s] = L.grupos[s] || []).push({ file: f, tipo: tipo, w: m.w, h: m.h, url: m.url, formato: formatoPor(m.w, m.h, tipo) });
+      (L.grupos[s] = L.grupos[s] || []).push({ file: f, tipo: tipo, w: m.w, h: m.h, url: m.url, formato: formatoPor(m.w, m.h, tipo), cor: corDoArquivo(f.name) });
     }
     renderLote();
   }
