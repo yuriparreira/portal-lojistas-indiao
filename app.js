@@ -1,4 +1,5 @@
-// Portal Lojistas Indião Store v1.4 · 26/11/2026 (v1.4: grade do Instagram com produtos marcados; produtos todos com os da loja primeiro; convite sem CRM)
+// Portal Lojistas Indião Store v2.0 · 27/11/2026 (v2.0: redesenho mobile first para lojistas: barra inferior com ícones, produto = página de download,
+// visor de fotos, salvar na galeria do iPhone, aba Instagram, textos simples. v1.4: grade do Instagram, produtos da loja primeiro, convite sem CRM)
 // Área do Lojista (conteúdo para as redes, por SKU, "na minha loja") + painel do Marketing.
 // Estático (GitHub Pages) sobre o Supabase "CRM IS". Tabelas portal_*; regras no banco (RLS e triggers).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
@@ -69,7 +70,10 @@ async function boot() {
   $('#sair').classList.remove('hidden');
   $('#whoBox').textContent = (me.conta && me.conta.nome) || me.nome || me.email;
   await carregar();
+  $('#rodape').classList.remove('hidden');
+  $('#ckPref').classList.toggle('hidden', !isLojista());
   cookiesIniciar();
+  view.addEventListener('click', cliquesLojista);
   window.addEventListener('hashchange', render);
   render();
 }
@@ -124,6 +128,37 @@ function logEv(tipo, extra) {
   if (mapa[tipo]) px(mapa[tipo], { sku: row.sku_base || '', conteudo_id: row.conteudo_id || '' }, true);
 }
 
+// ---------- v2.0 · ícones e textos simples ----------
+var IC = {
+  casa: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
+  camisa: '<path d="M8.5 3 3 6l2 5 3-1.2V21h8V9.8l3 1.2 2-5-5.5-3c-.6 1.6-1.9 2.6-3.5 2.6S9.1 4.6 8.5 3z"/>',
+  insta: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1.1" fill="currentColor" stroke="none"/>',
+  livro: '<path d="M12 6.5C10.5 5 8 4.5 4 4.5v14c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-14c-4 0-6.5.5-8 2z"/><path d="M12 6.5v14"/>',
+  painel: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  baixar: '<path d="M12 3.5v12"/><path d="M6.5 10.5 12 16l5.5-5.5"/><path d="M4.5 20.5h15"/>',
+  wa: '<path d="M3.5 20.5l1.4-4.1a8.5 8.5 0 1 1 3.2 3z"/><path d="M8.8 8.6c.2 2.9 3.6 6.3 6.6 6.6l1.3-1.6-2.1-1.2-1 .9c-1.1-.5-2.4-1.8-2.9-2.9l.9-1-1.2-2.1z" fill="currentColor" stroke="none"/>',
+  voltar: '<path d="M15 5l-7 7 7 7"/>',
+  seta: '<path d="M9 5l7 7-7 7"/>',
+  copiar: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  busca: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  sair: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>'
+};
+function ic(n) { return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + (IC[n] || '') + '</svg>'; }
+var ROTULO = { feed_4x5: 'Foto para o feed', quadrado_1x1: 'Foto quadrada', stories_9x16: 'Foto para os stories', reels_9x16: 'Vídeo para Reels', outro: 'Foto' };
+function rotuloArq(a) {
+  var t = a.tipo === 'video' ? (a.formato === 'reels_9x16' ? 'Vídeo para Reels' : a.formato === 'stories_9x16' ? 'Vídeo para os stories' : 'Vídeo') : (ROTULO[a.formato] || 'Foto');
+  return t + (a.cor ? ' · ' + a.cor : '');
+}
+function partesTitulo(c) {   // "Camiseta Pena Line · Branco · Preto · fotos de produto" → título curto + resto
+  var p = String(c.titulo || '').split(' · ');
+  return { t: p[0], s: p.slice(1).join(' · ') };
+}
+function voltarBtn(padrao, txt) {
+  return '<button class="voltar" type="button" data-voltar="' + esc(padrao) + '">' + ic('voltar') + esc(txt || 'Voltar') + '</button>';
+}
+function qtdArq(n) { return n + (n === 1 ? ' arquivo' : ' arquivos'); }
+
 // ---------- utilidades de mídia ----------
 function capa(c) {
   var img = c.arquivos.find(function (a) { return a.tipo === 'imagem' && a.formato === 'feed_4x5'; }) || c.arquivos.find(function (a) { return a.tipo === 'imagem'; });
@@ -143,11 +178,46 @@ function nomeArquivo(a, c) {
   var base = (c.skus[0] || 'indiao') + (a.cor ? '-' + nomeSeguro(a.cor) : '') + '-' + (FMT[a.formato] || 'arquivo').replace(/[^A-Za-z0-9]+/g, '') + '-' + a.id.slice(0, 4);
   return 'Indiao-' + base + '.' + ext;
 }
+// v2.0: no iPhone o arquivo vai pela folha de compartilhar ("Salvar imagem" → app Fotos). No Android e no computador, download direto.
+function ehIOS() { return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function ehToque() { return window.matchMedia && matchMedia('(pointer:coarse)').matches; }
+function podeCompartilhar() { return ehIOS() && !!navigator.share && !!navigator.canShare; }
+function espera(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function abrirLink(u) { var el = document.createElement('a'); el.href = u; el.rel = 'noopener'; document.body.appendChild(el); el.click(); el.remove(); }
+async function arquivoDe(a, c) {
+  var u = S.urls[a.path]; if (!u) throw new Error('arquivo sem link');
+  var b = await (await fetch(u)).blob();
+  return new File([b], nomeArquivo(a, c), { type: b.type || (a.tipo === 'video' ? 'video/mp4' : 'image/jpeg') });
+}
+function folhaSalvar(files) {   // o Safari pede um toque novo depois de preparar os arquivos
+  return new Promise(function (res) {
+    var d = document.createElement('div'); d.className = 'sheet'; d.setAttribute('role', 'dialog');
+    d.innerHTML = '<div class="sheet-in"><p><b>' + (files.length > 1 ? files.length + ' arquivos prontos' : 'Arquivo pronto') + '</b><br>Toque em "Salvar no celular" e depois em <b>Salvar imagem</b> (ou <b>Salvar vídeo</b>).</p>' +
+      '<button class="btn t block big" type="button" data-s="1">' + ic('baixar') + 'Salvar no celular</button><button class="btn ghost block" type="button" data-s="0" style="margin-top:8px">Cancelar</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('[data-s="1"]').onclick = function () { navigator.share({ files: files }).catch(function () { }).then(function () { d.remove(); res(true); }); };
+    d.querySelector('[data-s="0"]').onclick = function () { d.remove(); res(false); };
+  });
+}
+async function compartilharJa(files) {
+  try { await navigator.share({ files: files }); }
+  catch (e) { if (e && e.name === 'AbortError') return; if (e && e.name === 'NotAllowedError') return folhaSalvar(files); throw e; }
+}
 async function baixarArquivo(a, c) {
   try {
+    if (podeCompartilhar()) {
+      toast('Preparando…', 15000);
+      var f = await arquivoDe(a, c);
+      if (navigator.canShare({ files: [f] })) {
+        $('#toast').classList.remove('on');
+        logEv('download', { conteudo_id: c.id, arquivo_id: a.id, sku_base: c.skus[0] || null });
+        await compartilharJa([f]); return;
+      }
+    }
     var r = chk(await sb.storage.from(BUCKET).createSignedUrl(a.path, 600, { download: nomeArquivo(a, c) }));
-    var el = document.createElement('a'); el.href = r.signedUrl; el.rel = 'noopener'; document.body.appendChild(el); el.click(); el.remove();
+    abrirLink(r.signedUrl);
     logEv('download', { conteudo_id: c.id, arquivo_id: a.id, sku_base: c.skus[0] || null });
+    toast(ehToque() ? 'Baixando… o arquivo fica na galeria (pasta Downloads).' : 'Baixando…', 4000);
   } catch (e) { erro(e); }
 }
 async function baixarKit(lista) {
@@ -169,6 +239,35 @@ async function baixarKit(lista) {
     lista.forEach(function (c) { logEv('kit', { conteudo_id: c.id }); });
   } catch (e) { erro(e); }
 }
+// v2.0 "Baixar todas": iPhone → salva tudo de uma vez na galeria; Android → um arquivo atrás do outro; computador → .zip
+async function baixarTodos(lista) {
+  lista = lista.filter(function (c) { return c && c.arquivos.length; });
+  var itens = []; lista.forEach(function (c) { c.arquivos.forEach(function (a) { itens.push({ a: a, c: c }); }); });
+  if (!itens.length) return;
+  try {
+    if (podeCompartilhar()) {
+      toast('Preparando ' + qtdArq(itens.length) + '…', 60000);
+      var files = [];
+      for (var x of itens) files.push(await arquivoDe(x.a, x.c));
+      $('#toast').classList.remove('on');
+      if (navigator.canShare({ files: files })) {
+        lista.forEach(function (c) { logEv('kit', { conteudo_id: c.id }); });
+        await folhaSalvar(files); return;
+      }
+    }
+    if (ehToque()) {
+      toast('Baixando ' + qtdArq(itens.length) + '… Se o celular perguntar, toque em "Permitir".', 8000);
+      for (var i = 0; i < itens.length; i++) {
+        var r = chk(await sb.storage.from(BUCKET).createSignedUrl(itens[i].a.path, 600, { download: nomeArquivo(itens[i].a, itens[i].c) }));
+        abrirLink(r.signedUrl); await espera(900);
+      }
+      lista.forEach(function (c) { logEv('kit', { conteudo_id: c.id }); });
+      toast('Pronto! ' + qtdArq(itens.length) + ' na galeria (pasta Downloads).', 5000);
+      return;
+    }
+    await baixarKit(lista);
+  } catch (e) { erro(e); }
+}
 function legendaPronta(c) {
   var conta = contaAtual() || {};
   return (c.legenda || '').replace(/\[nome da loja\]/gi, conta.nome || '[nome da loja]').replace(/\[cidade\]/gi, conta.cidade || '[cidade]');
@@ -178,27 +277,124 @@ function waRep(sku, tipo) {
   var txt = 'Olá! Sou da ' + loja + '. ' + (tipo === 'repor' ? 'Quero repor ' : 'Tenho interesse em ') + (p ? p.nome + ' ' + (p.cores ? '(' + p.cores + ') ' : '') : '') + '— REF ' + sku + '. Vi na Área do Lojista.';
   return 'https://wa.me/' + WA_REP + '?text=' + encodeURIComponent(txt);
 }
+function waGeral() {
+  var loja = (contaAtual() || {}).nome || '';
+  return 'https://wa.me/' + WA_REP + '?text=' + encodeURIComponent('Olá! ' + (loja ? 'Sou da ' + loja + '. ' : '') + 'Vim pela Área do Lojista Indião.');
+}
+// botão Quero/Repor. Produto com vender = false (ex.: fora de linha) não é oferecido no atacado.
+function ctaWa(sku, mine, cls, curto) {
+  var p = produto(sku);
+  if (p && !p.vender) return '<p class="nota">Fora de linha no atacado. As fotos continuam liberadas para você postar.</p>';
+  var t = mine ? 'repor' : 'quero';
+  return '<a class="btn wa ' + (cls || '') + '" target="_blank" rel="noopener" data-cta="' + t + '" data-sku="' + esc(sku) + '" href="' + waRep(sku, t) + '">' + ic('wa') +
+    (mine ? (curto ? 'Repor' : 'Repor este produto') : (curto ? 'Quero na loja' : 'Quero na minha loja')) + '</a>';
+}
+
+// ---------- v2.0 · galeria de fotos e vídeos (1 toque para baixar) ----------
+function ordemArquivos(c) {   // cores que a loja comprou primeiro
+  var cores = comprasAtuais().filter(function (x) { return c.skus.indexOf(x.sku_base) >= 0 && x.cor; }).map(function (x) { return corBonita(x.cor).toLowerCase(); });
+  return c.arquivos.map(function (a, j) { return { a: a, j: j, minha: !!(a.cor && cores.indexOf(a.cor.toLowerCase()) >= 0) }; })
+    .sort(function (x, y) { return (y.minha ? 1 : 0) - (x.minha ? 1 : 0) || x.j - y.j; });
+}
+function midiaGrid(c) {
+  if (!c.arquivos.length) return '<div class="empty">Sem arquivos.</div>';
+  return '<div class="mgrid">' + ordemArquivos(c).map(function (o) {
+    var a = o.a, u = S.urls[a.path] || '', k = c.id + ':' + o.j;
+    return '<div class="mcard"><button class="mthumb" type="button" data-ver="' + k + '" aria-label="Ver ' + esc(rotuloArq(a)) + ' maior">' +
+      (a.tipo === 'video' ? '<video src="' + esc(u) + '#t=0.5" muted playsinline preload="metadata"></video><span class="mplay">▶</span>' : '<img src="' + esc(u) + '" alt="" loading="lazy">') +
+      (o.minha ? '<span class="mtag">Cor que você tem</span>' : '') + '</button>' +
+      '<div class="mlab">' + esc(rotuloArq(a)) + '</div>' +
+      '<button class="btn t mbtn" type="button" data-dl="' + k + '">' + ic('baixar') + 'Baixar</button></div>';
+  }).join('') + '</div>';
+}
+function legendaBox(c) {
+  if (!c.legenda) return '';
+  return '<div class="leg"><div class="leg-t">Legenda pronta</div><div class="cap">' + esc(legendaPronta(c)) + '</div>' +
+    '<div class="duo"><button class="btn" type="button" data-copiar="' + c.id + '">' + ic('copiar') + 'Copiar legenda</button>' +
+    '<a class="btn wa" target="_blank" rel="noopener" data-wal="' + c.id + '" href="https://wa.me/?text=' + encodeURIComponent(legendaPronta(c)) + '">' + ic('wa') + 'Mandar no WhatsApp</a></div></div>';
+}
+function arqDe(k) { var p = String(k).split(':'), c = S.conteudos.find(function (x) { return x.id === p[0]; }); return { c: c, a: c && c.arquivos[+p[1]], j: +p[1] }; }
+// visor em tela cheia: setas e botão grandes; o "voltar" do celular fecha
+var VISOR = null;
+function abrirVisor(k) {
+  var x = arqDe(k); if (!x.c) return;
+  var ord = ordemArquivos(x.c), pos = Math.max(0, ord.findIndex(function (o) { return o.j === x.j; }));
+  fecharVisor(true);
+  var d = document.createElement('div'); d.className = 'visor'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Foto em tela cheia');
+  document.body.appendChild(d); document.body.classList.add('travado');
+  VISOR = d;
+  function pinta() {
+    var o = ord[pos], a = o.a, u = S.urls[a.path] || '';
+    d.innerHTML = '<div class="visor-top"><span>' + (pos + 1) + ' de ' + ord.length + ' · ' + esc(rotuloArq(a)) + '</span><button class="visor-x" type="button" data-vx>✕ Fechar</button></div>' +
+      '<div class="visor-m">' + (a.tipo === 'video' ? '<video src="' + esc(u) + '" controls playsinline></video>' : '<img src="' + esc(u) + '" alt="">') + '</div>' +
+      '<div class="visor-b">' + (ord.length > 1 ? '<button class="btn ghost" type="button" data-vp="-1" aria-label="Anterior">' + ic('voltar') + '</button>' : '') +
+      '<button class="btn t big" type="button" data-vdl>' + ic('baixar') + 'Baixar</button>' +
+      (ord.length > 1 ? '<button class="btn ghost" type="button" data-vp="1" aria-label="Próxima">' + ic('seta') + '</button>' : '') + '</div>';
+    d.querySelector('[data-vx]').onclick = function () { history.back(); };
+    d.querySelector('[data-vdl]').onclick = function () { baixarArquivo(a, x.c); };
+    d.querySelectorAll('[data-vp]').forEach(function (b) { b.onclick = function () { pos = (pos + Number(b.dataset.vp) + ord.length) % ord.length; pinta(); }; });
+  }
+  pinta();
+  history.pushState({ visor: 1 }, '');
+}
+function fecharVisor(semHist) { if (!VISOR) return; VISOR.remove(); VISOR = null; document.body.classList.remove('travado'); }
+window.addEventListener('popstate', function () { fecharVisor(); });
+
+function copiarTexto(t, ok) {   // celulares antigos não têm navigator.clipboard
+  function velho() {
+    var ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length);
+    var r = false; try { r = document.execCommand('copy'); } catch (e) { }
+    ta.remove(); toast(r ? ok : 'Não deu para copiar. Toque e segure no texto para copiar.', 4000);
+  }
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(function () { toast(ok); }, velho); else velho();
+}
+// cliques das telas do lojista (um só ouvinte)
+function cliquesLojista(ev) {
+  var t = ev.target.closest('[data-dl],[data-ver],[data-tudo],[data-cta],[data-copiar],[data-wal],[data-voltar],[data-wageral]');
+  if (!t || !view.contains(t)) return;
+  if (t.dataset.dl) { var x = arqDe(t.dataset.dl); if (x.a) baixarArquivo(x.a, x.c); return; }
+  if (t.dataset.ver) { abrirVisor(t.dataset.ver); return; }
+  if (t.dataset.tudo) { baixarTodos(t.dataset.tudo.split(',').map(function (id) { return S.conteudos.find(function (c) { return c.id === id; }); })); return; }
+  if (t.dataset.cta) { logEv(t.dataset.cta, { sku_base: t.dataset.sku, conteudo_id: t.dataset.cid || null }); return; }
+  if (t.dataset.copiar) {
+    var c = S.conteudos.find(function (x) { return x.id === t.dataset.copiar; });
+    copiarTexto(legendaPronta(c), 'Legenda copiada. É só colar no Instagram.');
+    logEv('copiar_legenda', { conteudo_id: c.id }); return;
+  }
+  if (t.dataset.wal) { logEv('whatsapp', { conteudo_id: t.dataset.wal }); return; }
+  if (t.dataset.wageral !== undefined) { logEv('whatsapp', {}); return; }
+  if (t.dataset.voltar !== undefined) { if (S.navs > 1) history.back(); else location.hash = t.dataset.voltar; }
+}
 
 // ---------- navegação ----------
 function rota() { var h = location.hash.replace(/^#/, '') || '/'; return h.split('/').filter(Boolean); }
+function abasLoja() { return [['', 'Início', 'casa'], ['produtos', 'Produtos', 'camisa'], ['instagram', 'Instagram', 'insta'], ['materiais', 'Catálogos', 'livro']]; }
 function navTabs() {
   var r = rota(), cur = r[0] === 'admin' ? 'admin/' + (r[1] || '') : (r[0] || '');
-  var t = [];
-  if (papel() !== 'vendas' || true) t.push(['', 'Início'], ['produtos', 'Produtos'], ['materiais', 'Materiais']);
-  if (isStaff()) t.push(['admin/', 'Conteúdos'], ['admin/produtos', 'Produtos (admin)'], ['admin/instagram', 'Instagram'], ['admin/materiais', 'Mat. (admin)']);
+  if (cur === 'produto') cur = 'produtos';
+  if (cur === 'insta') cur = 'instagram';
+  if (cur === 'conteudo') cur = '';
+  if (cur.indexOf('admin/') === 0 && ['admin/', 'admin/novo', 'admin/editar', 'admin/lote'].indexOf(cur) >= 0) cur = 'admin/';
+  var t = abasLoja().slice();
+  if (isStaff()) t.push(['admin/', 'Conteúdos'], ['admin/produtos', 'Produtos (admin)'], ['admin/instagram', 'Instagram (admin)'], ['admin/materiais', 'Mat. (admin)']);
   if (isGestor() || papel() === 'vendas') t.push(['admin/lojistas', 'Lojistas']);
   if (isStaff() || papel() === 'vendas') t.push(['admin/relatorio', 'Relatório']);
-  function on(k) { return (k === cur || (k === '' && (cur === 'conteudo')) || (k === 'produtos' && cur === 'produto')) ? ' on' : ''; }
+  function on(k) { return k === cur ? ' on' : ''; }
   $('#tabs').innerHTML = t.map(function (x) { return '<a class="' + on(x[0]) + '" href="#/' + x[0] + '">' + x[1] + '</a>'; }).join('');
-  var b = [['', 'Início'], ['produtos', 'Produtos'], ['materiais', 'Materiais']];
-  if (isStaff()) b.push(['admin/', 'Painel']);
-  else if (papel() === 'vendas') b.push(['admin/lojistas', 'Lojistas']);
+  var b = abasLoja();
+  if (isStaff()) b.push(['admin/', 'Painel', 'painel']);
+  else if (papel() === 'vendas') b.push(['admin/lojistas', 'Lojistas', 'painel']);
+  var painelOn = cur.indexOf('admin/') === 0;
   var bn = $('#bnav'); bn.classList.remove('hidden');
-  bn.innerHTML = b.map(function (x) { return '<a class="' + on(x[0]) + '" href="#/' + x[0] + '"><b>' + x[1] + '</b></a>'; }).join('');
+  bn.innerHTML = b.map(function (x) { var o = x[0].indexOf('admin/') === 0 ? painelOn : x[0] === cur; return '<a class="' + (o ? 'on' : '') + '" href="#/' + x[0] + '"' + (o ? ' aria-current="page"' : '') + '>' + ic(x[2]) + '<b>' + x[1] + '</b></a>'; }).join('');
+  bn.style.setProperty('--n', b.length);
   $('#brandSub').textContent = isStaff() ? 'Lojistas · Painel' : 'Área do Lojista';
 }
 function render() {
   if (!S.me || !S.me.papel) return;
+  fecharVisor(true);
+  S.navs = (S.navs || 0) + 1;
   navTabs();
   var r = rota();
   px('PageView');
@@ -207,6 +403,7 @@ function render() {
     if (r[0] === 'conteudo') { renderConteudo(r[1]); return bannerPreview(); }
     if (r[0] === 'produtos') { renderProdutos(); return bannerPreview(); }
     if (r[0] === 'produto') { renderProduto(decodeURIComponent(r[1] || '')); return bannerPreview(); }
+    if (r[0] === 'instagram') { renderInstaGrade(); return bannerPreview(); }
     if (r[0] === 'insta') { renderInsta(r[1]); return bannerPreview(); }
     if (r[0] === 'materiais') return renderMateriais();
     if (r[0] === 'admin') {
@@ -228,46 +425,53 @@ function render() {
 // ---------- login ----------
 function renderLogin(msg) {
   $('#bnav').classList.add('hidden'); $('#tabs').innerHTML = ''; $('#sair').classList.add('hidden'); $('#whoBox').textContent = ''; $('#rodape').classList.add('hidden');
-  view.innerHTML = '<div class="login"><h1>Área do Lojista</h1><p class="sub">Conteúdo pronto para a sua loja postar a Indião.</p>' +
-    '<div class="card"><label class="f">E-mail cadastrado</label><input class="inp" id="em" type="email" autocomplete="email" placeholder="seu@email.com">' +
-    '<button class="btn p block" id="go" style="margin-top:12px">Receber link de acesso</button>' +
-    '<div id="codeBox" class="hidden"><p class="sub" style="margin:12px 0 4px">Enviamos um link para o seu e-mail. Abra o link neste aparelho. Se o e-mail trouxer um código, digite abaixo:</p>' +
-    '<input class="inp" id="cod" inputmode="numeric" maxlength="10" placeholder="Código"><button class="btn block" id="ok" style="margin-top:8px">Entrar com o código</button></div>' +
+  view.innerHTML = '<div class="login"><h1>Área do Lojista</h1><p class="sub">Fotos, vídeos e legendas prontas para a sua loja postar a Indião.</p>' +
+    '<div class="card"><ol class="passos"><li>Digite o e-mail da sua loja.</li><li>Abra o e-mail que vamos mandar e toque no link.</li><li>Pronto: você entra sem senha.</li></ol>' +
+    '<label class="f" for="em">E-mail da loja</label><input class="inp big" id="em" type="email" inputmode="email" autocomplete="email" placeholder="seu@email.com">' +
+    '<button class="btn t block big" id="go" style="margin-top:12px">Receber link de acesso</button>' +
+    '<div id="codeBox" class="hidden"><p class="okbox">' + ic('check') + '<span>Enviamos o link. Abra o seu e-mail <b>neste celular</b> e toque em "Entrar". Não chegou? Veja a caixa de spam.</span></p>' +
+    '<p class="sub" style="margin:10px 0 4px">Se o e-mail trouxer um código de números, digite aqui:</p>' +
+    '<input class="inp big" id="cod" inputmode="numeric" maxlength="10" placeholder="Código"><button class="btn block big" id="ok" style="margin-top:8px">Entrar com o código</button></div>' +
     (msg ? '<p class="warnbox">' + esc(msg) + '</p>' : '') +
-    '<p class="sub" style="margin-top:14px;font-size:13px">Sem senha. Área para lojistas parceiros e convidados da Indião. Depois de entrar, pedimos sua autorização antes de usar cookies de medição. Ainda não é? <a href="https://indiaostore.com.br/pages/b2b">Quero revender</a></p></div></div>';
+    '<p class="sub" style="margin-top:14px;font-size:14px">Área para lojistas parceiros e convidados da Indião. Depois de entrar, pedimos sua autorização antes de usar cookies de medição.</p>' +
+    '<a class="btn ghost block" href="https://wa.me/' + WA_REP + '?text=' + encodeURIComponent('Olá! Quero ajuda para entrar na Área do Lojista Indião.') + '" target="_blank" rel="noopener">' + ic('wa') + 'Preciso de ajuda para entrar</a>' +
+    '<p class="sub" style="margin-top:10px;font-size:14px;text-align:center">Ainda não revende? <a href="https://indiaostore.com.br/pages/b2b">Quero revender</a></p></div></div>';
   $('#go').onclick = async function () {
-    var em = $('#em').value.trim().toLowerCase(); if (!em) return;
+    var em = $('#em').value.trim().toLowerCase(); if (!em) { toast('Digite o e-mail da loja.'); $('#em').focus(); return; }
     this.disabled = true;
     var r = await sb.auth.signInWithOtp({ email: em, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
     this.disabled = false;
     if (r.error) { toast('Não foi possível enviar: ' + r.error.message, 6000); return; }
-    $('#codeBox').classList.remove('hidden'); toast('Link enviado para ' + em);
+    $('#codeBox').classList.remove('hidden'); this.textContent = 'Mandar o link de novo'; toast('Link enviado para ' + em);
   };
   $('#ok').onclick = async function () {
     var r = await sb.auth.verifyOtp({ email: $('#em').value.trim().toLowerCase(), token: $('#cod').value.trim(), type: 'email' });
-    if (r.error) toast('Código inválido ou vencido.', 5000);
+    if (r.error) toast('Código errado ou vencido. Peça um link novo.', 5000);
   };
 }
 function renderSemAcesso(email) {
-  $('#sair').classList.remove('hidden');
+  $('#sair').classList.remove('hidden'); $('#rodape').classList.remove('hidden'); $('#ckPref').classList.add('hidden');
   view.innerHTML = '<div class="login"><h1>Acesso não liberado</h1><div class="card"><p>O e-mail <b>' + esc(email || '') + '</b> ainda não tem acesso à Área do Lojista.</p>' +
-    '<p class="sub">A área é exclusiva para lojistas parceiros. Fale com o seu representante para liberar.</p>' +
-    '<a class="btn wa block" href="https://wa.me/' + WA_REP + '?text=' + encodeURIComponent('Olá! Quero acesso à Área do Lojista Indião com o e-mail ' + (email || '')) + '">Falar com o representante</a></div></div>';
+    '<p class="sub">A área é exclusiva para lojistas parceiros. Fale com o representante para liberar.</p>' +
+    '<a class="btn wa block big" target="_blank" rel="noopener" href="https://wa.me/' + WA_REP + '?text=' + encodeURIComponent('Olá! Quero acesso à Área do Lojista Indião com o e-mail ' + (email || '')) + '">' + ic('wa') + 'Falar com o representante</a>' +
+    '<button class="btn ghost block" style="margin-top:8px" onclick="document.getElementById(\'sair\').click()">Entrar com outro e-mail</button></div></div>';
 }
 
-// ---------- lojista: início ----------
+// ---------- lojista: peças ----------
 function tileConteudo(c) {
-  var fm = c.arquivos.map(function (a) { return a.formato; }).filter(function (v, i, s) { return s.indexOf(v) === i; });
+  var pt = partesTitulo(c);
   return '<a class="tile" href="#/conteudo/' + c.id + '">' + phHtml(c, 'r45') +
-    '<div class="tx"><b>' + esc(c.titulo) + '</b><span>' + fm.map(function (f) { return FMT[f]; }).join(' · ') + '</span></div></a>';
+    '<div class="tx"><b>' + esc(pt.t) + '</b><span>' + qtdArq(c.arquivos.length) + '</span></div></a>';
 }
-function tileProduto(p, mine, nCont) {
-  var selo = mine ? '<span class="tag t">Na sua loja</span>' : (p.selo === 'novidade' ? '<span class="tag">Novidade</span>' : p.selo === 'mais_pedido' ? '<span class="tag">Mais pedido</span>' : '');
-  return '<a class="tile' + (mine ? ' mine' : '') + '" href="#/produto/' + encodeURIComponent(p.sku_base) + '"><div class="ph" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')"></div>' +
-    '<div class="tx"><b>' + esc(p.nome) + '</b><span>' + esc(p.cores || '') + '</span><div style="margin-top:4px">' + selo + ' <span class="tag">' + nCont + ' conteúdo' + (nCont === 1 ? '' : 's') + '</span></div></div></a>';
-}
+function arqPorSku() { var m = {}; conteudosLojista().forEach(function (c) { c.skus.forEach(function (s) { m[s] = (m[s] || 0) + c.arquivos.length; }); }); return m; }
 function contPorSku() { var m = {}; conteudosLojista().forEach(function (c) { c.skus.forEach(function (s) { m[s] = (m[s] || 0) + 1; }); }); return m; }
-// v1.4: todos os produtos, com os que a loja já tem primeiro
+function tileProduto(p, mine, nArq) {
+  var selo = mine ? '<span class="selo minha">' + ic('check') + 'Na sua loja</span>' : (p.selo === 'novidade' ? '<span class="selo">Novidade</span>' : p.selo === 'mais_pedido' ? '<span class="selo">Mais pedido</span>' : '');
+  return '<a class="tile' + (mine ? ' mine' : '') + '" href="#/produto/' + encodeURIComponent(p.sku_base) + '"><div class="ph" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')">' + selo + '</div>' +
+    '<div class="tx"><b>' + esc(p.nome) + '</b><span>' + esc(p.cores || '') + '</span>' +
+    '<span class="tile-ft">' + (nArq ? ic('baixar') + nArq + (nArq === 1 ? ' foto' : ' fotos') + ' para baixar' : 'Fotos em breve') + '</span></div></a>';
+}
+// v1.4: todos os produtos, com os que a loja já tem primeiro. Produto sem "vender" só aparece para quem já comprou.
 function produtosOrdenados(mine) {
   return S.produtos.filter(function (p) { return p.vender || mine[p.sku_base]; })
     .map(function (p, i) { return { p: p, i: i }; })
@@ -277,7 +481,7 @@ function produtosOrdenados(mine) {
 
 // ---------- Instagram (grade no formato do perfil) ----------
 var IG_PERFIL = 'https://www.instagram.com/indiaostore/';
-var IG_PASSO = 9;
+var IG_PASSO = 12;
 function igAtivos() { return S.insta.filter(function (x) { return x.ativo; }); }
 function igCapaUrl(x) { if (!x || !x.capa) return ''; return x.capa.indexOf('img/') === 0 ? x.capa : (S.urls[x.capa] || ''); }
 function igConteudo(x) {
@@ -287,196 +491,203 @@ function igConteudo(x) {
 }
 function igTile(x) {
   var u = igCapaUrl(x), n = (x.skus || []).length;
-  var ic = x.tipo === 'reel' || x.tipo === 'video' ? '▶' : x.tipo === 'carrossel' ? '❐' : '';
-  return '<a class="igt" href="#/insta/' + x.id + '" style="' + (u ? "background-image:url('" + esc(u) + "')" : '') + '">' +
+  var ic2 = x.tipo === 'reel' || x.tipo === 'video' ? '▶' : x.tipo === 'carrossel' ? '❐' : '';
+  return '<a class="igt" href="#/insta/' + x.id + '" style="' + (u ? "background-image:url('" + esc(u) + "')" : '') + '" aria-label="Post do Instagram' + (n ? ' com produto' : '') + '">' +
     (u ? '' : '<span class="igph">' + esc((x.legenda || x.titulo || 'Post do Instagram').slice(0, 90)) + '</span>') +
-    (ic ? '<span class="igic">' + ic + '</span>' : '') +
-    (n ? '<span class="igtag">🏷 ' + esc(n === 1 ? ((produto(x.skus[0]) || {}).nome || x.skus[0]).replace(/^Camiseta |^Boné |^Cropped /, '') : n + ' produtos') + '</span>' : '') + '</a>';
+    (ic2 ? '<span class="igic">' + ic2 + '</span>' : '') +
+    (n ? '<span class="igtag">' + ic('baixar') + esc(n === 1 ? ((produto(x.skus[0]) || {}).nome || x.skus[0]).replace(/^Camiseta |^Boné |^Cropped /, '') : n + ' produtos') + '</span>' : '') + '</a>';
 }
 function igGrade(lista, limite, idMais) {
   var h = '<div class="ig">' + lista.slice(0, limite).map(igTile).join('') + '</div>';
-  if (lista.length > limite) h += '<button class="btn block" id="' + idMais + '" style="margin-top:10px">Ver mais posts</button>';
-  else h += '<a class="btn ghost block" style="margin-top:10px" target="_blank" rel="noopener" href="' + IG_PERFIL + '">Ver o perfil @indiaostore no Instagram ↗</a>';
+  if (lista.length > limite) h += '<button class="btn block big" id="' + idMais + '" style="margin-top:12px">Ver mais posts</button>';
   return h;
 }
 
+// ---------- lojista: início ----------
 function renderInicio() {
   var lista = conteudosLojista(), kit = lista.filter(function (c) { return c.kit_semana; });
-  var mine = minhasSkus(), cps = contPorSku();
+  var mine = minhasSkus(), apk = arqPorSku();
   var nome = (contaAtual() || {}).nome || S.me.nome || '';
-  var h = '<h1>Olá' + (nome ? ', ' + esc(nome) : '') + '</h1>';
-  if (!isLojista() && !S.preview) h += '<p class="warnbox">Você está vendo a Área do Lojista como ' + esc(papel()) + ': aparece só o que está liberado e dentro da data. Para conferir o que uma loja vê (com "Das peças que você tem"), use <a href="#/admin/lojistas">Lojistas → Ver como esta loja</a>.</p>';
+  var h = '<h1 class="ola">Olá' + (nome ? ', ' + esc(nome) : '') + '!</h1><p class="sub">O que você quer fazer hoje?</p>';
+  if (!isLojista() && !S.preview) h += '<p class="warnbox">Você está vendo a Área do Lojista como ' + esc(papel()) + ': aparece só o que está liberado e dentro da data. Para conferir o que uma loja vê (com "Na sua loja"), use <a href="#/admin/lojistas">Lojistas → Ver como esta loja</a>.</p>';
+  var nTot = Object.keys(apk).reduce(function (s, k) { return s + apk[k]; }, 0);
+  h += '<div class="acoes">' +
+    '<a class="acao" href="#/produtos"><span class="acao-ic">' + ic('camisa') + '</span><span class="acao-tx"><b>Fotos dos produtos</b><small>' + (nTot ? nTot + ' fotos e vídeos para baixar e postar' : 'Baixe e poste na sua loja') + '</small></span>' + ic('seta') + '</a>' +
+    '<a class="acao" href="#/instagram"><span class="acao-ic">' + ic('insta') + '</span><span class="acao-tx"><b>Posts do Instagram</b><small>Veja o que a Indião postou e baixe</small></span>' + ic('seta') + '</a>' +
+    '<a class="acao" href="#/materiais"><span class="acao-ic">' + ic('livro') + '</span><span class="acao-tx"><b>Catálogos e materiais</b><small>Catálogo, guia de medidas e logos</small></span>' + ic('seta') + '</a>' +
+    '<a class="acao verde" href="' + waGeral() + '" target="_blank" rel="noopener" data-wageral><span class="acao-ic">' + ic('wa') + '</span><span class="acao-tx"><b>Fazer pedido ou repor</b><small>Fale com o representante no WhatsApp</small></span>' + ic('seta') + '</a></div>';
   if (kit.length) {
     var k = capa(kit[0]);
     var nArq = kit.reduce(function (s, c) { return s + c.arquivos.length; }, 0);
     h += '<h2>Kit da semana</h2><div class="hero" style="' + (k && k.tipo === 'imagem' ? "background-image:url('" + esc(k.url) + "')" : '') + '"><div class="in"><b>' + esc(kit[0].titulo) + '</b>' +
-      '<div style="margin:6px 0 10px;font-size:13.5px">' + kit.length + ' conteúdo' + (kit.length > 1 ? 's' : '') + ' · ' + nArq + ' arquivos · legendas prontas</div>' +
-      '<div class="row"><button class="btn t" id="kitZip">⬇ Baixar kit completo</button><a class="btn" href="#/conteudo/' + kit[0].id + '">Ver itens</a></div></div></div>';
+      '<div style="margin:6px 0 12px;font-size:15px">' + qtdArq(nArq) + ' com legenda pronta</div>' +
+      '<div class="duo"><button class="btn t big" type="button" data-tudo="' + kit.map(function (c) { return c.id; }).join(',') + '">' + ic('baixar') + 'Baixar o kit</button><a class="btn big" href="#/conteudo/' + kit[0].id + '">Ver o kit</a></div></div></div>';
   }
-  // v1.4: carrossel com todos os produtos; os que a loja tem vêm primeiro, em destaque
-  var prods = produtosOrdenados(mine), nMinhas = prods.filter(function (p) { return mine[p.sku_base]; }).length;
-  h += '<div class="h2row"><h2>Produtos <small>' + (nMinhas ? nMinhas + ' na sua loja · ' : '') + prods.length + ' no total</small></h2><a class="sub" href="#/produtos">Ver todos →</a></div>';
-  if (!nMinhas) h += '<p class="sub" style="margin-top:-4px">' + (S.me.conta && S.me.conta.cliente === false
-    ? 'Baixe o que quiser para conhecer a marca e toque em <b>"Quero na minha loja"</b> para falar com o representante.'
-    : 'Assim que os seus pedidos aparecerem aqui, as peças que você tem ficam em destaque no começo.') + '</p>';
-  h += '<div class="carr">' + prods.map(function (p) { return tileProduto(p, !!mine[p.sku_base], cps[p.sku_base] || 0); }).join('') + '</div>';
+  var prods = produtosOrdenados(mine), minhas = prods.filter(function (p) { return mine[p.sku_base]; });
+  if (minhas.length) {
+    h += '<div class="h2row"><h2>Na sua loja <small>' + minhas.length + '</small></h2></div><p class="sub" style="margin-top:-6px">As peças que você já comprou. Toque para baixar as fotos.</p>' +
+      '<div class="grid">' + minhas.slice(0, 4).map(function (p) { return tileProduto(p, true, apk[p.sku_base] || 0); }).join('') + '</div>' +
+      (minhas.length > 4 ? '<a class="btn block big" style="margin-top:12px" href="#/produtos" data-filtro="minha">Ver as ' + minhas.length + ' peças da sua loja</a>' : '');
+  }
+  var novas = prods.filter(function (p) { return !mine[p.sku_base] && p.vender; });
+  novas = novas.filter(function (p) { return p.selo === 'novidade'; }).concat(novas.filter(function (p) { return p.selo !== 'novidade'; }));
+  if (novas.length) {
+    h += '<h2>' + (minhas.length ? 'Novidades para a sua loja' : 'Produtos em destaque') + '</h2>' +
+      (!minhas.length ? '<p class="sub" style="margin-top:-6px">' + (S.me.conta && S.me.conta.cliente === false ? 'Baixe o que quiser para conhecer a marca. Gostou? Toque em <b>Quero na minha loja</b>.' : 'Assim que os seus pedidos aparecerem aqui, as peças que você tem ficam em destaque.') + '</p>' : '') +
+      '<div class="grid">' + novas.slice(0, minhas.length ? 4 : 6).map(function (p) { return tileProduto(p, false, apk[p.sku_base] || 0); }).join('') + '</div>' +
+      '<a class="btn block big" style="margin-top:12px" href="#/produtos" data-filtro="todos">Ver todos os ' + prods.length + ' produtos</a>';
+  }
   var igs = igAtivos();
   if (igs.length) {
-    S.igN = S.igN || IG_PASSO;
-    h += '<div class="h2row"><h2>No Instagram da Indião</h2><a class="sub" target="_blank" rel="noopener" href="' + IG_PERFIL + '">@indiaostore ↗</a></div>' +
-      '<p class="sub" style="margin-top:-4px">Toque no post para ver os produtos marcados e baixar o conteúdo deles.</p>' + igGrade(igs, S.igN, 'igMais');
+    h += '<h2>Últimos posts do Instagram</h2>' + '<div class="ig">' + igs.slice(0, 6).map(igTile).join('') + '</div>' +
+      '<a class="btn block big" style="margin-top:12px" href="#/instagram">Ver todos os ' + igs.length + ' posts</a>';
   }
-  var temas = [['tudo', 'Tudo'], ['campanha', 'Campanhas'], ['produto', 'Produtos'], ['data', 'Datas'], ['shows', 'Indião nos shows'], ['f:reels_9x16', 'Reels'], ['f:stories_9x16', 'Stories'], ['f:feed_4x5', 'Feed']];
-  var f = S.f.tema;
-  var fl = lista.filter(function (c) {
-    if (f === 'tudo') return true;
-    if (f.indexOf('f:') === 0) return c.arquivos.some(function (a) { return a.formato === f.slice(2); });
-    return c.tema === f;
-  });
-  h += '<h2>Explorar <small>' + fl.length + ' conteúdos</small></h2><div class="chips">' + temas.map(function (t) { return '<button class="chip' + (t[0] === f ? ' on' : '') + '" data-tema="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
-  h += fl.length ? '<div class="grid">' + fl.map(tileConteudo).join('') + '</div>' : '<div class="empty">Nenhum conteúdo neste filtro ainda. O time de Marketing publica novidades toda semana.</div>';
+  var extras = lista.filter(function (c) { return !c.kit_semana && (c.tema !== 'produto' || !c.skus.length); });
+  if (extras.length) h += '<h2>Campanhas e datas</h2><div class="grid">' + extras.map(tileConteudo).join('') + '</div>';
   view.innerHTML = h;
-  view.querySelectorAll('[data-tema]').forEach(function (b) { b.onclick = function () { S.f.tema = b.dataset.tema; var y = window.scrollY; renderInicio(); window.scrollTo(0, y); }; });
-  var kz = $('#kitZip'); if (kz) kz.onclick = function () { baixarKit(kit); };
-  var im = $('#igMais'); if (im) im.onclick = function () { S.igN += IG_PASSO; var y = window.scrollY; renderInicio(); window.scrollTo(0, y); };
+  view.querySelectorAll('[data-filtro]').forEach(function (a) { a.onclick = function () { S.f.prod = a.dataset.filtro; S.f.cat = 'Todas'; S.f.q = ''; }; });
 }
 
-// ---------- lojista: post do Instagram ----------
+// ---------- lojista: Instagram ----------
+function renderInstaGrade() {
+  var igs = igAtivos(), comProd = igs.filter(function (x) { return (x.skus || []).length; });
+  if (!S.f.ig) S.f.ig = 'todos';
+  var l = S.f.ig === 'prod' ? comProd : igs;
+  S.igN = S.igN || IG_PASSO;
+  var h = '<h1>Instagram da Indião</h1><p class="sub">Toque num post para ver os produtos dele e baixar as fotos.</p>' +
+    '<div class="seg" role="tablist"><button type="button" class="' + (S.f.ig === 'todos' ? 'on' : '') + '" data-igf="todos">Todos<small>' + igs.length + '</small></button><button type="button" class="' + (S.f.ig === 'prod' ? 'on' : '') + '" data-igf="prod">Com produto<small>' + comProd.length + '</small></button></div>';
+  h += l.length ? igGrade(l, S.igN, 'igMais') : '<div class="empty">Os posts entram aqui em breve.</div>';
+  h += '<a class="btn ghost block" style="margin-top:10px" target="_blank" rel="noopener" href="' + IG_PERFIL + '">' + ic('insta') + 'Abrir @indiaostore no Instagram</a>';
+  view.innerHTML = h;
+  view.querySelectorAll('[data-igf]').forEach(function (b) { b.onclick = function () { S.f.ig = b.dataset.igf; S.igN = IG_PASSO; renderInstaGrade(); }; });
+  var im = $('#igMais'); if (im) im.onclick = function () { S.igN += IG_PASSO; var y = window.scrollY; renderInstaGrade(); window.scrollTo(0, y); };
+}
+function prodLinha(s, o) {
+  o = o || {};
+  var p = produto(s), m = minhasSkus()[s], apk = arqPorSku(), n = apk[s] || 0;
+  var conts = conteudosLojista().filter(function (c) { return c.skus.indexOf(s) >= 0; });
+  var melhor = o.direto && o.direto.skus.indexOf(s) >= 0 ? o.direto : conts[0];
+  var cta = ctaWa(s, m, 'block', false);
+  if (o.cid) cta = cta.replace('data-cta=', 'data-cid="' + esc(o.cid) + '" data-cta=');
+  return '<div class="pl"><a class="pl-top" href="#/produto/' + encodeURIComponent(s) + '"><span class="thumb" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')"></span><span class="pl-tx"><b>' + esc(p ? p.nome : s) + '</b><small>REF ' + esc(s) + (p && p.cores ? ' · ' + esc(p.cores) : '') + '</small>' + (m ? '<span class="selo minha">' + ic('check') + 'Na sua loja</span>' : '') + '</span></a>' +
+    '<div class="pl-btns">' + (o.baixar && melhor ? '<a class="btn t block" href="#/conteudo/' + melhor.id + '">' + ic('baixar') + 'Baixar conteúdo</a>' : '') +
+    (o.todos !== false ? '<a class="btn block" href="#/produto/' + encodeURIComponent(s) + '">Ver todos os conteúdos' + (n ? ' (' + n + ')' : '') + '</a>' : '') + cta + '</div></div>';
+}
 function renderInsta(id) {
   var x = S.insta.find(function (i) { return i.id === id; });
-  if (!x || (!x.ativo && !isStaff())) { view.innerHTML = '<div class="empty">Post não encontrado.</div>'; return; }
-  var mine = minhasSkus(), cps = contPorSku(), direto = igConteudo(x);
+  if (!x || (!x.ativo && !isStaff())) { view.innerHTML = voltarBtn('#/instagram', 'Instagram') + '<div class="empty">Post não encontrado.</div>'; return; }
+  var direto = igConteudo(x), skus = x.skus || [];
   if (!S.pxi) S.pxi = {};
-  if (!S.pxi[id] && x.skus && x.skus.length) { S.pxi[id] = 1; px('ViewContent', { content_ids: x.skus, content_type: 'product', content_category: 'instagram' }); }
-  var h = '<a href="javascript:history.back()" class="sub">← Voltar</a><div class="two" style="margin-top:8px"><div>' +
-    '<blockquote class="instagram-media" data-instgrm-permalink="' + esc(x.url) + '" data-instgrm-version="14" style="background:#fff;border:0;margin:0 auto;max-width:540px;min-width:260px;width:100%">' +
-    (igCapaUrl(x) ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener"><img src="' + esc(igCapaUrl(x)) + '" alt="" style="width:100%;display:block;border-radius:12px"></a>' : '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">Ver no Instagram</a>') +
-    '</blockquote></div><div>';
-  h += '<h1 style="margin-top:0">No Instagram da Indião</h1>' + (x.publicado_em ? '<p class="sub">Publicado em ' + fmtData(x.publicado_em) + '</p>' : '') +
-    (x.legenda ? '<div class="cap">' + esc(x.legenda) + '</div>' : '');
-  if (direto) h += '<a class="btn t block" style="margin-top:12px" href="#/conteudo/' + direto.id + '">⬇ Baixar este conteúdo</a>';
-  h += '<h2>Produtos neste post <small>' + (x.skus || []).length + '</small></h2>';
-  h += (x.skus || []).length ? x.skus.map(function (s) {
-    var p = produto(s), n = cps[s] || 0, m = mine[s];
-    var conts = conteudosLojista().filter(function (c) { return c.skus.indexOf(s) >= 0; });
-    var melhor = direto && direto.skus.indexOf(s) >= 0 ? direto : conts[0];
-    return '<div class="file igp"><div class="thumb" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')"></div><div class="nm"><a href="#/produto/' + encodeURIComponent(s) + '"><b>' + esc(p ? p.nome : s) + '</b></a><br><span class="sub" style="font-size:12px">REF ' + esc(s) + (m ? ' · na sua loja' : '') + '</span>' +
-      '<div class="row" style="margin-top:6px">' + (melhor ? '<a class="btn sm t" href="#/conteudo/' + melhor.id + '">⬇ Baixar conteúdo</a>' : '') +
-      '<a class="btn sm" href="#/produto/' + encodeURIComponent(s) + '">Ver todos os conteúdos (' + n + ')</a>' +
-      '<a class="btn sm ' + (m ? '' : 'p') + '" target="_blank" rel="noopener" data-cta="' + (m ? 'repor' : 'quero') + '" data-sku="' + esc(s) + '" href="' + waRep(s, m ? 'repor' : 'quero') + '">' + (m ? 'Repor' : 'Quero') + '</a></div></div></div>';
-  }).join('') : '<div class="empty">Este post não tem produto marcado.</div>';
-  h += '<a class="btn ghost block" style="margin-top:12px" target="_blank" rel="noopener" href="' + esc(x.url) + '">Abrir no Instagram ↗</a>';
+  if (!S.pxi[id] && skus.length) { S.pxi[id] = 1; px('ViewContent', { content_ids: skus, content_type: 'product', content_category: 'instagram' }); }
+  var u = igCapaUrl(x), video = x.tipo === 'reel' || x.tipo === 'video';
+  var h = voltarBtn('#/instagram', 'Instagram') + '<div class="two"><div>' +
+    '<a class="igbig" href="' + esc(x.url) + '" target="_blank" rel="noopener" style="' + (u ? "background-image:url('" + esc(u) + "')" : '') + '">' + (video ? '<span class="igbig-play">▶</span>' : '') + '<span class="igbig-lb">' + ic('insta') + (video ? 'Assistir no Instagram' : 'Ver no Instagram') + '</span></a>' +
+    (x.legenda ? '<p class="iglg">' + esc(x.legenda) + '</p>' : '') + (x.publicado_em ? '<p class="sub" style="font-size:13.5px">Publicado em ' + fmtData(x.publicado_em) + '</p>' : '') + '</div><div>';
+  if (direto) h += '<button class="btn t block big" type="button" data-tudo="' + direto.id + '">' + ic('baixar') + 'Baixar o conteúdo deste post (' + direto.arquivos.length + ')</button>';
+  h += '<h2>' + (skus.length === 1 ? 'Produto neste post' : 'Produtos neste post') + '</h2>';
+  h += skus.length ? skus.map(function (s) { return prodLinha(s, { baixar: true, direto: direto }); }).join('')
+    : '<div class="empty">Este post não tem produto marcado. Veja os produtos em <a href="#/produtos">Produtos</a>.</div>';
   if (isStaff()) h += '<a class="btn block" style="margin-top:8px" href="#/admin/instagram">Editar no painel</a>';
   h += '</div></div>';
   var outros = igAtivos().filter(function (i) { return i.id !== id; });
   if (outros.length) h += '<h2>Mais posts</h2>' + igGrade(outros, S.igN2 || IG_PASSO, 'igMais2');
   view.innerHTML = h;
-  setTimeout(carregarEmbedIG, 0);
-  view.querySelectorAll('[data-cta]').forEach(function (b) { b.onclick = function () { logEv(b.dataset.cta, { sku_base: b.dataset.sku }); }; });
   var im = $('#igMais2'); if (im) im.onclick = function () { S.igN2 = (S.igN2 || IG_PASSO) + IG_PASSO; var y = window.scrollY; renderInsta(id); window.scrollTo(0, y); };
 }
 
 // ---------- lojista: conteúdo ----------
 function renderConteudo(id) {
   var c = S.conteudos.find(function (x) { return x.id === id; });
-  if (!c || (!isStaff() && !visivel(c))) { view.innerHTML = '<div class="empty">Conteúdo não encontrado ou fora do ar.</div>'; return; }
-  if (S.sel[id] === undefined) {
-    var coresMinhas = comprasAtuais().filter(function (x) { return c.skus.indexOf(x.sku_base) >= 0 && x.cor; }).map(function (x) { return corBonita(x.cor).toLowerCase(); });
-    var jm = c.arquivos.findIndex(function (x) { return x.cor && coresMinhas.indexOf(x.cor.toLowerCase()) >= 0; });
-    S.sel[id] = jm >= 0 ? jm : 0;
-  }
+  if (!c || (!isStaff() && !visivel(c))) { view.innerHTML = voltarBtn('#/', 'Início') + '<div class="empty">Conteúdo não encontrado ou fora do ar.</div>'; return; }
   if (!S.pxv) S.pxv = {};
   if (!S.pxv[id]) { S.pxv[id] = 1; px('ViewContent', { content_ids: c.skus, content_type: 'product', content_category: 'conteudo_' + c.tema }); }
-  var i = S.sel[id] || 0, a = c.arquivos[i];
-  var h = '<a href="javascript:history.back()" class="sub">← Voltar</a><h1>' + esc(c.titulo) + '</h1><div class="row" style="margin-bottom:10px"><span class="tag">' + esc(TEMA[c.tema] || c.tema) + '</span>' +
-    (c.kit_semana ? '<span class="tag t">Kit da semana</span>' : '') + (isStaff() ? '<span class="tag ' + STATUS[c.status][1] + '">' + STATUS[c.status][0] + '</span>' : '') + '</div>';
-  h += '<div class="two"><div>';
-  if (a) {
-    var u = S.urls[a.path];
-    h += '<div class="preview">' + (a.tipo === 'video' ? '<video src="' + esc(u) + '" controls playsinline></video>' : '<img src="' + esc(u) + '" alt="">') + '</div>';
-    h += '<div class="chips">' + c.arquivos.map(function (x, j) { return '<button class="chip' + (j === i ? ' on' : '') + '" data-i="' + j + '">' + (x.cor ? esc(x.cor) + ' · ' : '') + FMT[x.formato] + (x.tipo === 'video' ? ' ▶' : '') + '</button>'; }).join('') + '</div>';
-    h += '<button class="btn t block" id="dl">⬇ Baixar no celular</button>';
-    if (c.arquivos.length > 1) h += '<button class="btn block" id="dlAll" style="margin-top:8px">Baixar todos os formatos (.zip)</button>';
-  } else h += '<div class="empty">Sem arquivos.</div>';
-  h += '</div><div>';
-  if (c.legenda) {
-    h += '<h2 style="margin-top:0">Legenda pronta</h2><div class="cap">' + esc(legendaPronta(c)) + '</div>' +
-      '<div class="row" style="margin-top:8px"><button class="btn" id="cp">Copiar legenda</button><a class="btn wa" id="waL" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(legendaPronta(c)) + '">Enviar no WhatsApp</a></div>';
-  }
+  var pt = partesTitulo(c);
+  var h = voltarBtn('#/', 'Voltar') + '<h1>' + esc(pt.t) + '</h1>' + (pt.s ? '<p class="sub">' + esc(pt.s) + '</p>' : '') +
+    '<div class="row" style="margin-bottom:12px">' + (c.kit_semana ? '<span class="tag t">Kit da semana</span>' : '') + (isStaff() ? '<span class="tag ' + STATUS[c.status][1] + '">' + STATUS[c.status][0] + '</span>' : '') + '</div>';
+  if (c.arquivos.length > 1) h += '<button class="btn t block big" type="button" data-tudo="' + c.id + '">' + ic('baixar') + 'Baixar todas (' + c.arquivos.length + ')</button><p class="sub dica">Ou toque em <b>Baixar</b> embaixo de cada foto.</p>';
+  h += midiaGrid(c) + legendaBox(c);
   if (c.skus.length) {
-    var mine = minhasSkus();
-    h += '<h2>Peças no conteúdo</h2>' + c.skus.map(function (s) {
-      var p = produto(s), m = mine[s];
-      return '<div class="file"><div class="thumb" style="background-image:url(\'' + esc(fotoUrl(p)) + '\')"></div><div class="nm"><a href="#/produto/' + encodeURIComponent(s) + '"><b>' + esc(p ? p.nome : s) + '</b></a><br><span class="sub" style="font-size:12px">REF ' + esc(s) + (m ? ' · na sua loja' : '') + '</span></div>' +
-        '<a class="btn sm ' + (m ? 't' : 'p') + '" target="_blank" rel="noopener" data-cta="' + (m ? 'repor' : 'quero') + '" data-sku="' + esc(s) + '" href="' + waRep(s, m ? 'repor' : 'quero') + '">' + (m ? 'Repor' : 'Quero') + '</a></div>';
-    }).join('');
+    h += '<h2>' + (c.skus.length === 1 ? 'Peça neste conteúdo' : 'Peças neste conteúdo') + '</h2>' + c.skus.map(function (s) { return prodLinha(s, { cid: c.id }); }).join('');
   }
-  h += '<p class="sub" style="margin-top:14px;font-size:13px">Dica: marque @indiaostore no post. A gente reposta as melhores lojas.' + (c.ig_permalink ? ' <a target="_blank" rel="noopener" href="' + esc(c.ig_permalink) + '">Ver no nosso Instagram</a>' : '') + '</p>';
+  h += '<p class="sub" style="margin-top:16px;font-size:14px">Dica: marque @indiaostore no post. A gente reposta as melhores lojas.' + (c.ig_permalink ? ' <a target="_blank" rel="noopener" href="' + esc(c.ig_permalink) + '">Ver no nosso Instagram</a>' : '') + '</p>';
   if (isStaff()) h += '<a class="btn" href="#/admin/editar/' + c.id + '">Editar no painel</a>';
-  h += '</div></div>';
   view.innerHTML = h;
-  view.querySelectorAll('[data-i]').forEach(function (b) { b.onclick = function () { S.sel[id] = +b.dataset.i; renderConteudo(id); }; });
-  if ($('#dl')) $('#dl').onclick = function () { baixarArquivo(a, c); };
-  if ($('#dlAll')) $('#dlAll').onclick = function () { baixarKit([c]); };
-  if ($('#cp')) $('#cp').onclick = function () { navigator.clipboard.writeText(legendaPronta(c)).then(function () { toast('Legenda copiada'); }); logEv('copiar_legenda', { conteudo_id: c.id }); };
-  if ($('#waL')) $('#waL').onclick = function () { logEv('whatsapp', { conteudo_id: c.id }); };
-  view.querySelectorAll('[data-cta]').forEach(function (b) { b.onclick = function () { logEv(b.dataset.cta, { sku_base: b.dataset.sku, conteudo_id: c.id }); }; });
 }
 
 // ---------- lojista: produtos ----------
 function renderProdutos() {
-  var mine = minhasSkus(), cps = contPorSku();
+  var mine = minhasSkus(), apk = arqPorSku();
   if (!S.f.prod) S.f.prod = 'todos';   // v1.4: todos por padrão, com os da loja primeiro
-  var cats = ['Todas'].concat(S.produtos.map(function (p) { return p.categoria; }).filter(function (v, i, s) { return s.indexOf(v) === i; }));
-  var nM = S.produtos.filter(function (p) { return mine[p.sku_base]; }).length;
-  var nNao = S.produtos.filter(function (p) { return !mine[p.sku_base] && p.vender; }).length;
-  var lst = produtosOrdenados(mine).filter(function (p) {
-    if (S.f.prod === 'minha' && !mine[p.sku_base]) return false;
-    if (S.f.prod === 'nao' && mine[p.sku_base]) return false;
-    return S.f.cat === 'Todas' || p.categoria === S.f.cat;
-  });
-  var nT = produtosOrdenados(mine).length;
-  var h = '<h1>Produtos</h1><p class="sub">Todos os produtos, com conteúdo para baixar.' + (nM ? ' Os que você já tem na loja aparecem primeiro, em destaque.' : '') + '</p>' +
-    '<div class="chips">' + [['todos', 'Todos (' + nT + ')'], ['minha', 'Na minha loja (' + nM + ')'], ['nao', 'Ainda não tenho (' + nNao + ')']].map(function (t) { return '<button class="chip' + (S.f.prod === t[0] ? ' on' : '') + '" data-p="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-    '<div class="chips">' + cats.map(function (c) { return '<button class="chip' + (S.f.cat === c ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>';
-  h += lst.length ? '<div class="grid">' + lst.map(function (p) { return tileProduto(p, !!mine[p.sku_base], cps[p.sku_base] || 0); }).join('') + '</div>'
-    : '<div class="empty">' + (S.f.prod === 'minha' ? 'Ainda não encontramos pedidos da sua loja aqui. Veja "Todos".' : 'Nada neste filtro.') + '</div>';
+  if (S.f.q == null) S.f.q = '';
+  var todos = produtosOrdenados(mine);
+  var nM = todos.filter(function (p) { return mine[p.sku_base]; }).length;
+  var nNao = todos.length - nM;
+  if (!nM && S.f.prod !== 'todos') S.f.prod = 'todos';
+  var cats = ['Todas'].concat(todos.map(function (p) { return p.categoria; }).filter(function (v, i, s) { return s.indexOf(v) === i; }));
+  var h = '<h1>Produtos</h1><p class="sub">Toque no produto para baixar as fotos.' + (nM ? ' Os que você tem na loja vêm primeiro.' : '') + '</p>' +
+    '<label class="busca">' + ic('busca') + '<input type="search" id="pq" placeholder="Procurar pelo nome ou REF" value="' + esc(S.f.q) + '" enterkeyhint="search" autocomplete="off"></label>';
+  if (nM) h += '<div class="seg" role="tablist">' + [['todos', 'Todos', todos.length], ['minha', 'Na minha loja', nM], ['nao', 'Ainda não tenho', nNao]].map(function (t) { return '<button type="button" class="' + (S.f.prod === t[0] ? 'on' : '') + '" data-p="' + t[0] + '">' + t[1] + '<small>' + t[2] + '</small></button>'; }).join('') + '</div>';
+  h += '<div class="cats">' + cats.map(function (c) { return '<button type="button" class="chip' + (S.f.cat === c ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div><div id="plist"></div>';
   view.innerHTML = h;
+  function lista() {
+    var q = S.f.q.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    var lst = todos.filter(function (p) {
+      if (S.f.prod === 'minha' && !mine[p.sku_base]) return false;
+      if (S.f.prod === 'nao' && mine[p.sku_base]) return false;
+      if (S.f.cat !== 'Todas' && p.categoria !== S.f.cat) return false;
+      if (q && (p.nome + ' ' + p.sku_base + ' ' + (p.cores || '')).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').indexOf(q) < 0) return false;
+      return true;
+    });
+    $('#plist').innerHTML = (lst.length ? '<p class="sub cont">' + lst.length + (lst.length === 1 ? ' produto' : ' produtos') + '</p><div class="grid">' + lst.map(function (p) { return tileProduto(p, !!mine[p.sku_base], apk[p.sku_base] || 0); }).join('') + '</div>'
+      : '<div class="empty">' + (q ? 'Nenhum produto com "' + esc(S.f.q) + '".' : S.f.prod === 'minha' ? 'Ainda não encontramos pedidos da sua loja aqui.' : 'Nada neste filtro.') + '<br><button class="btn" type="button" id="limpa" style="margin-top:10px">Ver todos os produtos</button></div>');
+    var lp = $('#limpa'); if (lp) lp.onclick = function () { S.f.q = ''; S.f.cat = 'Todas'; S.f.prod = 'todos'; renderProdutos(); };
+  }
+  lista();
+  $('#pq').oninput = function () { S.f.q = this.value; lista(); };
   view.querySelectorAll('[data-p]').forEach(function (b) { b.onclick = function () { S.f.prod = b.dataset.p; renderProdutos(); }; });
   view.querySelectorAll('[data-c]').forEach(function (b) { b.onclick = function () { S.f.cat = b.dataset.c; renderProdutos(); }; });
 }
 function renderProduto(sku) {
-  var p = produto(sku); if (!p) { view.innerHTML = '<div class="empty">Produto não encontrado.</div>'; return; }
+  var p = produto(sku); if (!p) { view.innerHTML = voltarBtn('#/produtos', 'Produtos') + '<div class="empty">Produto não encontrado.</div>'; return; }
   var comp = comprasAtuais().filter(function (c) { return c.sku_base === sku; }), m = comp.length > 0;
   px('ViewContent', { content_ids: [sku], content_type: 'product', content_category: p.categoria });
   var conts = conteudosLojista().filter(function (c) { return c.skus.indexOf(sku) >= 0; });
-  var h = '<a href="#/produtos" class="sub">← Produtos</a><div class="two" style="margin-top:8px"><div><div class="preview" style="background:#fff">' + (fotoUrl(p) ? '<img src="' + esc(fotoUrl(p)) + '" alt="">' : '<div style="padding:60px;color:#999">Sem foto</div>') + '</div></div><div>' +
-    '<h1>' + esc(p.nome) + '</h1><div class="row"><span class="tag t" style="background:none;color:var(--terra);padding:0;font-size:13px">REF ' + esc(sku) + '</span>' + (p.selo === 'novidade' ? '<span class="tag">Novidade</span>' : '') + '</div>' +
-    '<div style="margin:10px 0">' + [['Cores', p.cores], ['Tamanhos', p.tamanhos], ['Grade', p.grade], ['Material', p.material], ['Coleção', p.colecao]].filter(function (x) { return x[1]; }).map(function (x) { return '<p class="kv"><b>' + x[0] + ':</b> ' + esc(x[1]) + '</p>'; }).join('') + '</div>';
+  var nArq = conts.reduce(function (s, c) { return s + c.arquivos.length; }, 0);
+  var h = voltarBtn('#/produtos', 'Produtos') + '<div class="pd"><div class="pd-foto">' + (fotoUrl(p) ? '<img src="' + esc(fotoUrl(p)) + '" alt="' + esc(p.nome) + '">' : '<div class="pd-sem">Sem foto</div>') + '</div><div class="pd-info">' +
+    '<h1>' + esc(p.nome) + '</h1><p class="ref">REF ' + esc(sku) + (p.selo === 'novidade' ? ' · <span class="selo">Novidade</span>' : '') + '</p>';
   if (m) {
     var ult = comp[0], porCor = {};
     comp.forEach(function (c) { var k = c.cor || 'Peças'; porCor[k] = (porCor[k] || 0) + Number(c.qtd || 0); });
-    h += '<div class="mine-box"><b>Na sua loja</b><br>Último pedido: ' + fmtData(ult.data) + (ult.nf ? ' · NF ' + esc(ult.nf) : '') + '<br>' + Object.keys(porCor).map(function (k) { return esc(k) + ': ' + porCor[k] + ' peças'; }).join(' · ') + '</div>';
+    h += '<div class="mine-box">' + ic('check') + '<span><b>Na sua loja</b><br>' + Object.keys(porCor).map(function (k) { return esc(k) + ': ' + porCor[k] + ' peças'; }).join(' · ') + '<br><small>Último pedido em ' + fmtData(ult.data) + (ult.nf ? ' · NF ' + esc(ult.nf) : '') + '</small></span></div>';
   }
-  h += '<a class="btn ' + (m ? 't' : 'p') + ' block" style="margin-top:12px" target="_blank" rel="noopener" id="cta" href="' + waRep(sku, m ? 'repor' : 'quero') + '">' + (m ? 'Repor este produto' : 'Quero na minha loja') + '</a>' +
-    '<p class="sub" style="font-size:12.5px;margin-top:6px">Abre o WhatsApp do representante com a referência na mensagem.</p></div></div>';
-  h += '<h2>Conteúdos deste produto <small>' + conts.length + '</small></h2>' + (conts.length ? '<div class="grid">' + conts.map(tileConteudo).join('') + '</div>' : '<div class="empty">Ainda sem conteúdo publicado para este produto.</div>');
+  h += '<div class="pd-cta">' + (nArq ? '<button class="btn t block big" type="button" data-tudo="' + conts.map(function (c) { return c.id; }).join(',') + '">' + ic('baixar') + 'Baixar todas as fotos (' + nArq + ')</button>' : '') +
+    ctaWa(sku, m, 'block big', false) + '</div>';
+  h += '<dl class="ficha">' + [['Cores', p.cores], ['Tamanhos', p.tamanhos], ['Grade', p.grade], ['Material', p.material], ['Coleção', p.colecao]].filter(function (x) { return x[1]; }).map(function (x) { return '<dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl></div></div>';
+  h += '<h2 id="fotos">Fotos e vídeos para baixar <small>' + nArq + '</small></h2>';
+  if (!conts.length) h += '<div class="empty">Ainda sem fotos publicadas para este produto. O Marketing publica novidades toda semana.</div>';
+  else {
+    h += '<p class="sub dica">Toque em <b>Baixar</b> embaixo da foto. Para ver maior, toque na foto.</p>';
+    conts.forEach(function (c) {
+      if (conts.length > 1) { var pt = partesTitulo(c); h += '<h3 class="gtit">' + esc(pt.s || pt.t) + '</h3>'; }
+      h += midiaGrid(c) + legendaBox(c);
+    });
+  }
   view.innerHTML = h;
-  $('#cta').onclick = function () { logEv(m ? 'repor' : 'quero', { sku_base: sku }); };
 }
 
-// ---------- lojista: materiais ----------
+// ---------- lojista: materiais (Catálogos) ----------
 function renderMateriais() {
   var l = S.materiais.filter(function (x) { return x.ativo; });
-  var h = '<h1>Materiais</h1><p class="sub">Catálogos, guia de medidas, logos e selo de revendedor oficial.</p>';
-  h += l.length ? l.map(function (x) {
-    return '<div class="file"><div class="thumb" style="display:grid;place-items:center;font-size:12px;font-weight:700">' + esc((x.path.split('.').pop() || '').toUpperCase()) + '</div><div class="nm"><b>' + esc(x.titulo) + '</b><br><span class="sub" style="font-size:12px">' + esc(x.descricao || '') + (x.bytes ? ' · ' + (x.bytes / 1048576).toFixed(1) + ' MB' : '') + '</span></div><button class="btn sm t" data-m="' + x.id + '">Baixar</button></div>';
-  }).join('') : '<div class="empty">Os materiais entram aqui em breve.</div>';
+  var h = '<h1>Catálogos e materiais</h1><p class="sub">Catálogos, guia de medidas, logos e selo de revendedor oficial.</p>';
+  h += l.length ? '<div class="mats">' + l.map(function (x) {
+    var ext = (x.path.split('.').pop() || '').toUpperCase();
+    return '<div class="mat"><div class="mat-ic">' + esc(ext) + '</div><div class="mat-tx"><b>' + esc(x.titulo) + '</b><small>' + esc(x.descricao || '') + (x.bytes ? (x.descricao ? ' · ' : '') + (x.bytes / 1048576).toFixed(1).replace('.', ',') + ' MB' : '') + '</small></div><button class="btn t" type="button" data-m="' + x.id + '">' + ic('baixar') + 'Baixar</button></div>';
+  }).join('') + '</div>' : '<div class="empty">Os materiais entram aqui em breve.</div>';
   view.innerHTML = h;
   view.querySelectorAll('[data-m]').forEach(function (b) {
     b.onclick = async function () {
       var x = S.materiais.find(function (m) { return m.id === b.dataset.m; });
-      try { var r = chk(await sb.storage.from(BUCKET).createSignedUrl(x.path, 600, { download: x.path.split('/').pop() })); location.href = r.signedUrl; logEv('download', {}); } catch (e) { erro(e); }
+      try { var r = chk(await sb.storage.from(BUCKET).createSignedUrl(x.path, 600, { download: x.path.split('/').pop() })); location.href = r.signedUrl; logEv('download', {}); toast('Baixando ' + x.titulo + '…'); } catch (e) { erro(e); }
     };
   });
 }
@@ -959,7 +1170,7 @@ function renderProdForm(sku) {
 }
 
 // ---------- início ----------
-$('#sair').onclick = function () { sb.auth.signOut().then(function () { location.hash = ''; location.reload(); }); };
+$('#sair').onclick = function () { if (isLojista() && !confirm('Sair da Área do Lojista? Para entrar de novo, você recebe um link novo no e-mail.')) return; sb.auth.signOut().then(function () { location.hash = ''; location.reload(); }); };
 var iniciado = false;
 async function iniciar(session) {
   if (iniciado) return;
